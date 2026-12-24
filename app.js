@@ -61,7 +61,7 @@ async function loadChart(){
   $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(freshness==="FRESH"?"good":freshness==="AGING"?"warn":"bad");
   $("feed-detail").textContent="Last candle "+Math.max(0,Math.round(age/1000))+" seconds old. Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Twelve Data REST snapshots; not a tick-level WebSocket stream.";
 }
-async function syncMarket(symbol,reason="manual"){
+async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   if(syncInFlight)return syncInFlight;
   if(reason!=="manual"&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
@@ -69,7 +69,7 @@ async function syncMarket(symbol,reason="manual"){
   $("feed-label").textContent="UPDATING MARKET DATA";
   syncInFlight=(async()=>{
     try{
-      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol}});
+      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:timeframe?{symbol,timeframe}:{symbol}});
       if(error)throw new Error(error.message||"Twelve Data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();
@@ -106,7 +106,7 @@ document.addEventListener("visibilitychange",()=>{
     loadChart();
   }
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart();});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
   const decision=String(d.decision||a.decision||"NO_TRADE").toUpperCase();
