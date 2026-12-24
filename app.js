@@ -7,11 +7,11 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
 let chartResizeObserver=null, lastSyncAt=0, syncInFlight=null, chartHasData=false;
-const tfLabels={"1m":"1 minute","5m":"5 minutes","1h":"1 hour"};
+const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
 function authMessage(text,error=false){$("auth-message").textContent=text;$("auth-message").style.color=error?"var(--red)":"var(--amber)";}
-function addMessage(role,title,text){const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const p=document.createElement("p");p.textContent=text;el.append(b,p);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
+function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const p=document.createElement("p");p.textContent=text;el.append(b,p);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
 function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadFeedStatus();loadChart().then(()=>syncMarket(selectedSymbol(),"initial"));}
@@ -66,7 +66,7 @@ async function syncMarket(symbol,reason="manual"){
   if(syncInFlight)return syncInFlight;
   if(reason!=="manual"&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
   const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
-  $("feed-label").textContent="REQUESTING TWELVE DATA";
+  $("feed-label").textContent="UPDATING MARKET DATA";
   syncInFlight=(async()=>{
     try{
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol}});
@@ -150,7 +150,7 @@ function renderAnalysis(d){
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();addMessage("user","YOU",prompt);
-  const wait=addMessage("assistant","ZENTRIX","Checking the latest verified market data and analysing structure…");
+  const wait=addMessage("assistant","ZENTRIX","I’m checking the available market data first. I’ll only report structures that the stored candles can support.");
   try{
     const sync=await syncMarket(symbol,"analysis");
     if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
@@ -174,3 +174,6 @@ $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("promp
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
+
+// Suggested prompts are shortcuts into the same verified analysis workflow.
+document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt; $("chat-form").requestSubmit(); }));
