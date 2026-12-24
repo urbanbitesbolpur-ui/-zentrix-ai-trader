@@ -64,7 +64,7 @@ async function loadChart(){
 async function syncMarket(symbol,reason="manual"){
   if(!currentSession)return;
   if(syncInFlight)return syncInFlight;
-  if(reason==="initial"&&Date.now()-lastSyncAt<45000)return;
+  if(reason!=="manual"&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
   const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
   $("feed-label").textContent="REQUESTING TWELVE DATA";
   syncInFlight=(async()=>{
@@ -74,7 +74,7 @@ async function syncMarket(symbol,reason="manual"){
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();
       await loadChart();await loadFeedStatus();
-      addMessage("assistant","DATA FEED", "Twelve Data sync completed for "+symbol+". Stored closed candles: "+JSON.stringify(data.closed_candles_stored||{})+". This is a REST snapshot, not a tick stream.");
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
       return data;
     }catch(err){
       $("feed-label").textContent="SYNC FAILED";
@@ -96,29 +96,52 @@ $("symbol").addEventListener("change",async()=>{chartHasData=false;await loadCha
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual"));
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart();});
 function renderAnalysis(d){
-  const a=d.analysis||{}, c=a.confirmations||{};
-  const lines=[
-    "DECISION: "+(d.decision||a.decision||"NO_TRADE"),
-    "GRADE: "+(d.grade||a.grade||"INVALID")+" · SCORE: "+(d.score??a.score??0)+"/100",
-    "DATA QUALITY: "+(d.data_quality||"unknown"),
-    "METHOD: "+(a.methodology||"Rule-based ICT/SMC structure checks; not an LLM opinion."),
-  ];
-  if(a.available_bars)lines.push("AVAILABLE CANDLES: "+JSON.stringify(a.available_bars));
-  if(a.reason)lines.push("REASON: "+a.reason);
-  if(a.timeframes)for(const tf of ["1h","5m","1m"]){const s=a.timeframes[tf];if(s)lines.push(tf.toUpperCase()+": direction="+s.direction+", liquidity sweep low/high="+s.sweepLow+"/"+s.sweepHigh+", MSS bull/bear="+s.bullishMss+"/"+s.bearishMss+", FVG bull/bear="+s.bullishFvg+"/"+s.bearishFvg+", location="+s.premiumDiscount);}
-  if(Object.keys(c).length)lines.push("CONFIRMATIONS: "+JSON.stringify(c,null,2));
-  if(a.nearby_news?.length)lines.push("NEARBY NEWS: "+a.nearby_news.map(n=>n.title+" ("+n.impact+")").join("; "));
-  if(a.execution_note)lines.push("EXECUTION: "+a.execution_note);
-  lines.push("NOTE: This is the current deterministic structure engine, not yet the conversational AI model. No live order is placed.");
+  const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
+  const decision=String(d.decision||a.decision||"NO_TRADE").toUpperCase();
+  const grade=d.grade||a.grade||"—";
+  const quality=d.data_quality||"unknown";
+  const label=decision==="WATCH"?"POTENTIAL SETUP":decision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
+  const lines=[label+" · "+(d.symbol||selectedSymbol())];
+  if(decision==="WATCH")lines.push("A setup candidate has passed structural checks, but it is not an instruction to enter.");
+  else if(decision==="INSUFFICIENT_DATA")lines.push("I can't make a reliable decision because the required market history or data quality is insufficient.");
+  else lines.push("I don't see enough confirmed evidence to justify an entry. Staying out is the safer decision.");
+  lines.push("");
+  lines.push("SETUP QUALITY: "+grade+(Number.isFinite(Number(d.score))?" · "+d.score+"/100":""));
+  lines.push("DATA: "+(quality==="verified"?"Verified candle records":quality==="stale"?"Stale candles":"Data not sufficiently verified"));
+  if(a.reason)lines.push("Why: "+a.reason);
+  const checks=[];
+  if(Object.keys(c).length){
+    if(c.higher_timeframe_alignment!==undefined)checks.push("Higher-timeframe direction "+(c.higher_timeframe_alignment?"agrees":"is not aligned"));
+    if(c.liquidity_sweep!==undefined)checks.push(c.liquidity_sweep?"A liquidity sweep is present":"No confirmed liquidity sweep");
+    if(c.market_structure_shift!==undefined)checks.push(c.market_structure_shift?"A market structure shift is present":"No confirmed market structure shift");
+    if(c.fair_value_gap!==undefined)checks.push(c.fair_value_gap?"A fair value gap is present":"No confirmed fair value gap");
+    if(c.premium_discount_alignment!==undefined)checks.push(c.premium_discount_alignment?"Price location supports the direction":"Price location does not support the direction");
+    if(c.news_calendar_fresh!==undefined&&!c.news_calendar_fresh)checks.push("Economic calendar freshness could not be confirmed");
+    if(c.high_impact_news_clear!==undefined&&!c.high_impact_news_clear)checks.push("High-impact news risk is not cleared");
+  }
+  if(checks.length){lines.push("");lines.push("WHAT I CHECKED");checks.forEach(x=>lines.push("• "+x+"."));}
+  if(Object.keys(t).length){
+    lines.push("");lines.push("TIMEFRAME VIEW");
+    for(const tf of ["1h","5m","1m"]){const s=t[tf];if(!s)continue;
+      lines.push(tf.toUpperCase()+": "+(s.direction==="none"?"No clear direction":s.direction.toUpperCase()+" structure")+
+        "; price is in "+(s.premiumDiscount||"unknown")+"; last candle "+(s.lastClose??"unavailable")+".");
+    }
+  } else if(a.available_bars){
+    lines.push("");lines.push("Available candles: 1m "+(a.available_bars["1m"]??0)+", 5m "+(a.available_bars["5m"]??0)+", 1h "+(a.available_bars["1h"]??0)+".");
+  }
+  if(a.nearby_news?.length){lines.push("");lines.push("Nearby calendar events: "+a.nearby_news.map(n=>n.title+" ("+n.impact+")").join("; ")+".");}
+  lines.push("");
+  lines.push(decision==="WATCH"?"Next: broker-price, spread and risk checks are still required before considering a manual entry.":"My decision: wait. I'll only flag a setup when the required evidence is present.");
+  lines.push("Manual execution only. No order has been placed.");
   return lines.join("\n");
 }
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();addMessage("user","YOU",prompt);
-  const wait=addMessage("assistant","ZENTRIX","Refreshing verified Twelve Data candles before analysis…");
+  const wait=addMessage("assistant","ZENTRIX","Checking the latest verified market data and analysing structure…");
   try{
     const sync=await syncMarket(symbol,"analysis");
-    if(!sync){wait.querySelector("p").textContent="NO TRADE — the Twelve Data refresh failed. I will not analyse stale data as live.";return;}
+    if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt}});
     if(error||data?.error){wait.querySelector("p").textContent="NO TRADE — analysis failed safely: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
     wait.querySelector("p").textContent=renderAnalysis(data);
