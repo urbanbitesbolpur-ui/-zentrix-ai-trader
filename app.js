@@ -155,7 +155,14 @@ async function runAnalysis(prompt){
     const sync=await syncMarket(symbol,"analysis");
     if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt}});
-    if(error||data?.error){wait.querySelector("p").textContent="NO TRADE — analysis failed safely: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
+    if(error||data?.error){
+      let message=data?.detail||data?.error||error?.message||"Unknown error";
+      if(error?.context&&typeof error.context.json==="function"){
+        try{const body=await error.context.json();message=body?.instruction||body?.error||body?.message||message;}catch(_){}
+      }
+      wait.querySelector("p").textContent="ZENTRIX COULDN’T COMPLETE THE ANALYSIS\\n\\n"+message+"\\n\\nNo trade decision was generated. No order was placed.";
+      return;
+    }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
