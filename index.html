@@ -1,39 +1,29 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#080d18"><meta name="description" content="Zentrix AI Trader — evidence-based market intelligence.">
-  <title>ZENTRIX AI TRADER</title><link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d18"><meta name="description" content="Zentrix AI Trader — live market chart and AI-assisted analysis.">
+<title>ZENTRIX AI TRADER</title><link rel="stylesheet" href="./styles.css">
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">Z</span><span>ZENTRIX <small>AI TRADER</small></span></a><div class="top-actions"><span id="connection-pill" class="pill muted">CONNECTING</span><button id="signout" class="button ghost hidden">Sign out</button></div></header>
-    <main>
-      <section id="auth-view" class="auth-layout">
-        <div class="hero-copy"><p class="eyebrow">MARKET INTELLIGENCE SYSTEM</p><h1>Clarity before<br><span>every decision.</span></h1><p class="muted-copy">Multi-market analysis, economic context and disciplined risk controls. No fabricated prices. No automatic trading.</p><div class="principle"><b>01</b><span>Verified data first</span></div><div class="principle"><b>02</b><span>Evidence-based analysis</span></div><div class="principle"><b>03</b><span>Capital protection always</span></div></div>
-        <div class="auth-card"><p class="eyebrow">SECURE ACCESS</p><h2 id="auth-title">Welcome back</h2><p class="muted-copy" id="auth-subtitle">Sign in to your Zentrix workspace.</p><form id="auth-form"><label>Email address<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"></label><button id="auth-submit" class="button primary full" type="submit">Sign in</button></form><button id="toggle-auth" class="text-button">Create a new account</button><p id="auth-message" class="message" role="status"></p></div>
-      </section>
-      <section id="dashboard-view" class="hidden">
-        <div class="welcome-row"><div><p class="eyebrow">CONTROL DESK / <span id="today-label">TODAY</span></p><h1>Market overview</h1><p class="muted-copy">Your analysis workspace. Data freshness is shown explicitly.</p></div><button id="refresh" class="button secondary">↻ Refresh</button></div>
-        <div id="system-banner" class="system-banner"><span class="status-dot"></span><div><b>Checking system health…</b><p>Reading verified backend status.</p></div></div>
-        <div class="metric-grid">
-          <article class="metric"><span>Market records</span><strong id="market-count">—</strong><small>Stored candles / ticks</small></article>
-          <article class="metric"><span>Analysis runs</span><strong id="analysis-count">—</strong><small>Saved evaluations</small></article>
-          <article class="metric"><span>Trade plans</span><strong id="plan-count">—</strong><small>Manual decision support</small></article>
-          <article class="metric"><span>Unread alerts</span><strong id="alert-count">—</strong><small>Requires your review</small></article>
-        </div>
-        <div class="section-grid">
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>Provider status</h2></div><span class="pill muted">LIVE CHECK</span></div><div id="providers" class="provider-list"><p class="empty">Checking providers…</p></div></article>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">LATEST ACTIVITY</p><h2>Recent alerts</h2></div><span class="pill muted">ACCOUNT</span></div><div id="alerts" class="activity-list"><p class="empty">Loading alerts…</p></div></article>
-        </div>
-        <div class="section-grid lower-grid">
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">MARKET WATCH</p><h2>Latest stored prices</h2></div></div><div id="prices" class="table-wrap"><p class="empty">Loading market data…</p></div></article>
-          <article class="panel guard-panel"><p class="eyebrow">RISK PROTOCOL</p><h2>Protect capital first.</h2><div class="risk-line"><span>Risk per trade</span><b>0.5% max</b></div><div class="risk-line"><span>Daily loss limit</span><b>2% max</b></div><div class="risk-line"><span>Simultaneous positions</span><b>1 maximum</b></div><div class="risk-line"><span>Minimum planned RR</span><b>1:3</b></div><p class="footnote">Manual execution only. No automatic orders. If market data or broker specifications are missing, Zentrix must return NO TRADE.</p></article>
-        </div>
-        <footer class="footer-note">ZENTRIX is a decision-support tool, not financial advice. Verify every trade independently. A setup grade is not a win probability.</footer>
-      </section>
-    </main>
-    <footer class="site-footer">ZENTRIX AI TRADER <span>•</span> Evidence over assumptions</footer>
-  </div>
-  <script type="module" src="./app.js"></script>
+<div class="app-shell">
+<header class="topbar"><a class="brand" href="./"><span class="brand-mark">Z</span><span>ZENTRIX <small>AI TRADER</small></span></a><div class="top-actions"><span id="connection-pill" class="pill muted">CONNECTING</span><button id="signout" class="button ghost hidden">Sign out</button></div></header>
+<main>
+<section id="auth-view" class="auth-layout">
+<div class="hero-copy"><p class="eyebrow">YOUR MARKET. YOUR ANALYST.</p><h1>Read the market.<br><span>Not the noise.</span></h1><p class="muted-copy">A chart-first trading workspace with live-data analysis, evidence and disciplined risk controls. Manual execution only.</p><div class="principle"><b>01</b><span>Live market data, clearly timestamped</span></div><div class="principle"><b>02</b><span>ICT / SMC structure analysis</span></div><div class="principle"><b>03</b><span>NO TRADE when evidence is missing</span></div></div>
+<div class="auth-card"><p class="eyebrow">SECURE ACCESS</p><h2 id="auth-title">Welcome back</h2><p class="muted-copy" id="auth-subtitle">Sign in to your Zentrix workspace.</p><form id="auth-form"><label>Email address<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"></label><button id="auth-submit" class="button primary full" type="submit">Sign in</button></form><button id="toggle-auth" class="text-button">Create a new account</button><p id="auth-message" class="message" role="status"></p></div>
+</section>
+<section id="workspace" class="hidden">
+<div class="workspace-head"><div><p class="eyebrow">LIVE ANALYSIS WORKSPACE</p><h1>Market terminal</h1><p class="muted-copy">Choose a market, inspect the chart and ask Zentrix to analyse it.</p></div><div class="feed-state"><span class="live-dot"></span><span id="feed-label">FEED NOT CONNECTED</span></div></div>
+<div class="terminal-toolbar"><label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="XAGUSD">XAGUSD · Silver</option><option value="BTCUSD">BTCUSD</option><option value="ETHUSD">ETHUSD</option></select></label><div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="1h">1H</button></div><button id="chart-refresh" class="button secondary">↻ Update chart</button></div>
+<div class="main-grid">
+<section class="chart-panel panel"><div class="chart-title"><div><span id="chart-symbol">XAUUSD</span><small id="chart-meta">Waiting for market candles</small></div><span id="chart-price" class="chart-price">—</span></div><div id="chart" aria-label="Candlestick chart"><div id="chart-empty" class="chart-empty">No verified candles stored yet.<br><small>Connect a market-data provider to populate this chart.</small></div></div><div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span>Source timestamps shown in IST</span></div></section>
+<aside class="analyst-panel panel"><div class="analyst-heading"><div class="ai-mark">✦</div><div><h2>Zentrix Analyst</h2><small>ICT / SMC analysis engine</small></div><span class="pill muted">MANUAL ONLY</span></div><div id="chat-log" class="chat-log"><div class="chat-message assistant"><b>ZENTRIX</b><p>I'm ready. Choose a market and ask me to analyse it. I'll first request fresh candles, then check structure, liquidity, FVG, higher-timeframe alignment and nearby calendar risk. If data is missing or stale, I'll say NO TRADE.</p></div></div><form id="chat-form" class="chat-form"><textarea id="prompt" rows="2" placeholder="Example: Analyse XAUUSD now. Check 1m, 5m and 1h structure…" required></textarea><div class="chat-actions"><span>Enter to send · Shift+Enter for new line</span><button id="send-analysis" class="button primary" type="submit">Analyse ↗</button></div></form></aside>
+</div>
+<div class="bottom-grid"><section class="panel status-panel"><div class="panel-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>Feed status</h2></div><span id="feed-pill" class="pill warn">NOT CONFIGURED</span></div><p id="feed-detail" class="muted-copy">No verified market feed is connected. Zentrix will not invent prices or signals.</p></section><section class="panel risk-panel"><p class="eyebrow">RISK PROTOCOL</p><div class="risk-items"><span>Risk / trade <b>0.5% max</b></span><span>Daily loss <b>2% max</b></span><span>Concurrent positions <b>1 max</b></span><span>Minimum RR <b>1:3</b></span></div><p class="footnote">No automatic orders. A setup grade is not a win probability. Broker contract specifications and executable bid/ask are required before an entry plan can be approved.</p></section></div>
+</section>
+</main><footer class="site-footer">ZENTRIX AI TRADER <span>•</span> Evidence over assumptions</footer>
+</div>
+<script type="module" src="./app.js"></script>
 </body></html>
