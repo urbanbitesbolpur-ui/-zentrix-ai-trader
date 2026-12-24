@@ -30,3 +30,26 @@ body{background:radial-gradient(ellipse at 50% -20%,#1b3041 0,transparent 48%),v
 @keyframes zentrixMessage{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:900px){.main-grid{grid-template-columns:1fr}#chart{height:54vh;min-height:330px}.analyst-panel{min-height:430px}.chat-log{max-height:360px}}
 @media(max-width:600px){.workspace-head h1{font-size:20px}.terminal-toolbar{gap:8px;flex-wrap:wrap}.timeframes{order:2;width:100%;margin:0;justify-content:space-between;overflow-x:auto}.terminal-toolbar>.button{margin-left:auto;order:1}#chart{height:48vh;min-height:300px}.analyst-panel{min-height:430px}.chat-log{min-height:290px;max-height:42vh}.bottom-grid{grid-template-columns:1fr}}
+
+
+/* ZENTRIX signature: obsidian black, spectral green, silver-white */
+:root{--bg:#050805;--panel:#0b110c;--panel2:#111b12;--line:#293b29;--text:#f0f4ec;--muted:#9ba995;--cyan:#b8f58a;--blue:#d5e8c8;--amber:#c6e89b;--red:#ff8585}
+body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),radial-gradient(ellipse at 50% 45%,#0b180b 0,transparent 70%),#050805}
+.brand-mark{border-color:#b8f58a;color:#e9ffe0;background:radial-gradient(circle,#8edc6730,transparent 72%);box-shadow:0 0 24px #8de65b35}
+.eyebrow,.principle b,.site-footer span,.ai-mark,.chat-message b{color:#b8f58a}
+.auth-card,.panel{background:linear-gradient(145deg,#111b12f2,#090e09f5);border-color:#2a3b28;box-shadow:0 16px 55px #0007}
+.terminal-toolbar{background:#0b120b;border-color:#293b29}
+.terminal-toolbar select,.risk-items span,.chat-form textarea{background:#0a100a;border-color:#293b29}
+.timeframes button.active{color:#d8ffbf;background:#1a2c17;border-color:#668d48}
+#chart{background:#080d08}
+.button.primary{background:linear-gradient(135deg,#eaffd9,#9be56e);color:#0b1607;border-color:#c9f7a7;box-shadow:0 7px 25px #9be56e25}
+.button.secondary{background:#172316;border-color:#354b30}
+.ai-mark{background:#1b2b17}
+.chat-message.assistant{background:#121d12;border-color:#2d4028}
+.chat-message.user{background:#1b2d17;border-color:#49683b}
+.chat-form{background:#090f09;border-color:#33482d}
+.status-orb,.live-dot{background:#b8f58a;box-shadow:0 0 12px #b8f58a88}
+.pill.good{color:#c7ffab;border-color:#557b42}
+@media(prefers-reduced-motion:no-preference){.live-dot{animation:zentrixPulse 2s infinite}.brand-mark{animation:zentrixGlow 4s ease-in-out infinite}}
+@keyframes zentrixPulse{50%{opacity:.45;box-shadow:0 0 3px #b8f58a}}
+@keyframes zentrixGlow{50%{box-shadow:0 0 30px #8de65b55}}
