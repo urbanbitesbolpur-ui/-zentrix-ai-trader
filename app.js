@@ -64,7 +64,7 @@ async function loadChart(){
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   if(syncInFlight)return syncInFlight;
-  if(reason!=="manual"&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
+  if(!["manual","timeframe-change","symbol-change"].includes(reason)&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
   const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
   $("feed-label").textContent="UPDATING MARKET DATA";
   syncInFlight=(async()=>{
