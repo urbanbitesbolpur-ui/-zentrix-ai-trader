@@ -23,8 +23,8 @@ function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
   const host=$("chart");if(!host||host.clientWidth<10)return;
-  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#0b1422"},textColor:"#91a1b8",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#17243a"},horzLines:{color:"#17243a"}},rightPriceScale:{borderColor:"#26354a",autoScale:true},timeScale:{borderColor:"#26354a",timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
-  candleSeries=chart.addCandlestickSeries({upColor:"#6de0d0",downColor:"#ff8585",borderUpColor:"#6de0d0",borderDownColor:"#ff8585",wickUpColor:"#6de0d0",wickDownColor:"#ff8585"});
+  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#080d08"},textColor:"#a8b79f",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#172617"},horzLines:{color:"#172617"}},rightPriceScale:{borderColor:"#33452d",autoScale:true},timeScale:{borderColor:"#33452d",timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
+  candleSeries=chart.addCandlestickSeries({upColor:"#b8f58a",downColor:"#ff8585",borderUpColor:"#b8f58a",borderDownColor:"#ff8585",wickUpColor:"#b8f58a",wickDownColor:"#ff8585"});
   if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});chartResizeObserver.observe(host);}
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});
 }
@@ -63,7 +63,7 @@ async function loadChart(){
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
-  if(syncInFlight)return syncInFlight;
+  if(syncInFlight){await syncInFlight;if(timeframe)return syncMarket(symbol,reason,timeframe);return {ok:true,queued:false};}
   if(!["manual","timeframe-change","symbol-change"].includes(reason)&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
   const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
   $("feed-label").textContent="UPDATING MARKET DATA";
@@ -92,16 +92,16 @@ async function loadFeedStatus(){
   if(!chartHasData){$("feed-pill").textContent=ready?"PROVIDER CONNECTED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":"warn");}
   if(!ready)$("feed-detail").textContent="Twelve Data is not confirmed connected. No synthetic prices will be shown.";
 }
-$("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change");});
-$("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual"));
+$("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
-  if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto");
+  if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
 },15000);
 document.addEventListener("visibilitychange",()=>{
   if(currentSession&&document.visibilityState==="visible"&&Date.now()-lastSyncAt>=AUTO_SYNC_MS){
-    syncMarket(selectedSymbol(),"auto");
+    syncMarket(selectedSymbol(),"auto",activeTf);
   } else if(currentSession&&document.visibilityState==="visible"){
     loadChart();
   }
