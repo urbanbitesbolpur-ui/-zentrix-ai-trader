@@ -47,7 +47,7 @@ async function loadDashboard(){
       supabase.from("market_data").select("id",{count:"exact",head:true}),
       supabase.from("analysis_runs").select("id",{count:"exact",head:true}),
       supabase.from("trade_plans").select("id",{count:"exact",head:true}),
-      supabase.from("alerts").select("id,title,message,severity,created_at,related_symbol").is("read_at",null).order("created_at",{ascending:false}).limit(5),
+      supabase.from("alerts").select("id,title,message,severity,created_at,related_symbol",{count:"exact"}).is("read_at",null).order("created_at",{ascending:false}).limit(5),
       supabase.from("market_data").select("instrument_symbol,timeframe,last_price,close_price,observed_at,quality_status,is_delayed").order("observed_at",{ascending:false}).limit(8)
     ]);
     $("market-count").textContent=market.count ?? "—"; $("analysis-count").textContent=analyses.count ?? "—"; $("plan-count").textContent=plans.count ?? "—"; $("alert-count").textContent=alerts.count ?? "—";
@@ -55,7 +55,7 @@ async function loadDashboard(){
     else {
       const data=statusResult.data||{};
       const ready=data.readiness||{};
-      const isReady=ready.market_feed==="data_present_check_fresh" && (ready.provider_connections||0)>0;
+      const isReady=ready.market_feed==="data_present_check_freshness" && (ready.provider_connections||0)>0;
       setBanner(isReady?"Backend has stored market data":"Backend connected — live feeds not configured",data.note||"Status reflects backend records, not a live trading connection.",isReady?"good":"warn");
       renderProviders(data.providers||[]);
     }
