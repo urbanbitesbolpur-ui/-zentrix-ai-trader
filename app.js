@@ -1,27 +1,130 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.121.0";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
-const $=id=>document.getElementById(id);
-const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-let authMode="signin",busy=false,chart=null,candleSeries=null,activeTf="1m",currentSession=null;
+const $ = id => document.getElementById(id);
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
+let chartResizeObserver=null, lastSyncAt=0, syncInFlight=null, chartHasData=false;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","1h":"1 hour"};
-function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function addMessage(role,title,text){const el=document.createElement("div");el.className="chat-message "+role;el.innerHTML="<b>"+escapeHtml(title)+"</b><p>"+escapeHtml(text).replace(/\n/g,"<br>")+"</p>";$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
-function setPill(text,state="muted"){const el=$("connection-pill");el.textContent=text;el.className="pill "+state;}
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
 function authMessage(text,error=false){$("auth-message").textContent=text;$("auth-message").style.color=error?"var(--red)":"var(--amber)";}
+function addMessage(role,title,text){const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const p=document.createElement("p");p.textContent=text;el.append(b,p);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
+function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadFeedStatus();loadChart();}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadFeedStatus();loadChart().then(()=>syncMarket(selectedSymbol(),"initial"));}
 $("toggle-auth").addEventListener("click",()=>{authMode=authMode==="signin"?"signup":"signin";$("auth-title").textContent=authMode==="signin"?"Welcome back":"Create your account";$("auth-subtitle").textContent=authMode==="signin"?"Sign in to your Zentrix workspace.":"Register for your private Zentrix workspace.";$("auth-submit").textContent=authMode==="signin"?"Sign in":"Create account";$("toggle-auth").textContent=authMode==="signin"?"Create a new account":"Already registered? Sign in";$("password").autocomplete=authMode==="signin"?"current-password":"new-password";authMessage("");});
-$("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;const email=$("email").value.trim(),password=$("password").value;try{const r=authMode==="signin"?await supabase.auth.signInWithPassword({email,password}):await supabase.auth.signUp({email,password});if(r.error)throw r.error;if(authMode==="signup"&&!r.data.session)authMessage("Account created. Check your email to confirm, then sign in.");else showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent=authMode==="signin"?"Sign in":"Create account";}});
+$("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=authMode==="signin"?await supabase.auth.signInWithPassword({email,password}):await supabase.auth.signUp({email,password});if(r.error)throw r.error;if(authMode==="signup"&&!r.data.session)authMessage("Account created. Check your email to confirm, then sign in.");else showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent=authMode==="signin"?"Sign in":"Create account";}});
 $("signout").addEventListener("click",async()=>{await supabase.auth.signOut();currentSession=null;showAuth();});
-function initChart(){if(chart||!window.LightweightCharts)return;const host=$("chart");chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#0b1422"},textColor:"#91a1b8",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#17243a"},horzLines:{color:"#17243a"}},rightPriceScale:{borderColor:"#26354a"},timeScale:{borderColor:"#26354a",timeVisible:true,secondsVisible:false},crosshair:{mode:0}});candleSeries=chart.addCandlestickSeries({upColor:"#6de0d0",downColor:"#ff8585",borderUpColor:"#6de0d0",borderDownColor:"#ff8585",wickUpColor:"#6de0d0",wickDownColor:"#ff8585"});new ResizeObserver(()=>{if(chart)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});}).observe(host);}
 function selectedSymbol(){return $("symbol").value;}
-async function loadChart(){if(!currentSession)return;initChart();if(!candleSeries){$("chart-empty").textContent="Chart library could not load. Check your internet connection.";return;}const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · stored provider candles";$("chart-empty").style.display="grid";$("chart-empty").innerHTML="Loading stored candles…";const {data,error}=await supabase.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at").eq("instrument_symbol",symbol).eq("timeframe",activeTf).order("observed_at",{ascending:false}).limit(500);if(error){$("chart-empty").innerHTML="Chart data unavailable.<br><small>"+escapeHtml(error.message)+"</small>";return;}const rows=(data||[]).filter(r=>[r.open_price,r.high_price,r.low_price,r.close_price].every(v=>v!==null&&Number.isFinite(Number(v)))).reverse();if(!rows.length){candleSeries.setData([]);$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";$("chart-empty").style.display="grid";$("chart-empty").innerHTML="No verified candles stored yet.<br><small>A provider API key and valid feed are required before this chart can display real prices.</small>";$("feed-label").textContent="FEED NOT CONNECTED";return;}candleSeries.setData(rows.map(r=>({time:Math.floor(new Date(r.observed_at).getTime()/1000),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})));chart.timeScale().fitContent();const last=rows[rows.length-1];$("chart-price").textContent=Number(last.close_price).toLocaleString("en-US",{maximumFractionDigits:5});$("chart-time").textContent="LAST CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});$("chart-empty").style.display="none";$("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+(last.is_delayed?"DELAYED":"provider-labelled quality: "+last.quality_status);$("feed-label").textContent=last.is_delayed?"DELAYED DATA":"CANDLES STORED";}
-async function loadFeedStatus(){const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});if(error){$("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill bad";$("feed-detail").textContent=error.message;return;}const providers=data?.providers||[];const price=providers.filter(p=>p.data_category==="price");const ready=price.some(p=>p.status==="connected");$("feed-pill").textContent=ready?"PROVIDER CONNECTED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":"warn");$("feed-detail").textContent=ready?"A price provider is marked connected. Candle freshness and quality are still checked per symbol and timeframe.":"No verified price feed is currently connected. The chart and analysis will remain unavailable until a provider is configured."; }
-$("symbol").addEventListener("change",()=>{loadChart();});
-$("chart-refresh").addEventListener("click",loadChart);
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadChart();});
-async function runAnalysis(prompt){if(busy)return;busy=true;$("send-analysis").disabled=true;const symbol=selectedSymbol();addMessage("user","YOU",prompt);const wait=addMessage("assistant","ZENTRIX","Checking the configured price feed and requesting fresh candles for "+symbol+". I will not invent missing data.");try{const sync=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol}});if(sync.error||sync.data?.error){const reason=sync.data?.detail||sync.data?.error||sync.error?.message||"Price sync unavailable.";wait.querySelector("p").textContent="NO TRADE — fresh price data could not be obtained. "+reason+" Configure the Twelve Data API key on the backend before live analysis can run.";return;}const result=await supabase.functions.invoke("zentrix-analyze",{body:{symbol}});if(result.error||result.data?.error){wait.querySelector("p").textContent="NO TRADE — analysis could not be completed safely. "+(result.data?.detail||result.data?.error||result.error?.message||"Unknown analysis error.");return;}const d=result.data;const a=d.analysis||{};let summary="Decision: "+d.decision+"\nGrade: "+d.grade+" · Score: "+d.score+"/100\nData quality: "+d.data_quality+"\n";if(a.available_bars)summary+="Available candles: "+JSON.stringify(a.available_bars)+"\nReason: "+a.reason+"\n";if(a.confirmations)summary+="Confirmations: "+JSON.stringify(a.confirmations,null,2)+"\n";summary+="\n"+(d.note||"Manual execution only. A WATCH is not an entry instruction.");wait.querySelector("p").textContent=summary;await loadChart();await loadFeedStatus();}catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely. "+(err.message||"Unknown error");}finally{busy=false;$("send-analysis").disabled=false;}}
+function initChart(){
+  if(chart)return;
+  if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
+  const host=$("chart");if(!host||host.clientWidth<10)return;
+  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#0b1422"},textColor:"#91a1b8",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#17243a"},horzLines:{color:"#17243a"}},rightPriceScale:{borderColor:"#26354a",autoScale:true},timeScale:{borderColor:"#26354a",timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
+  candleSeries=chart.addCandlestickSeries({upColor:"#6de0d0",downColor:"#ff8585",borderUpColor:"#6de0d0",borderDownColor:"#ff8585",wickUpColor:"#6de0d0",wickDownColor:"#ff8585"});
+  if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});chartResizeObserver.observe(host);}
+  window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});
+}
+async function loadChart(){
+  if(!currentSession)return;
+  if(!chart)initChart();
+  if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · Twelve Data stored candles";
+  if(!chartHasData)setChartMessage("Loading verified candles…");
+  const {data,error}=await supabase.from("market_data")
+    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at")
+    .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
+    .order("observed_at",{ascending:false}).limit(500);
+  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");return;}
+  const seen=new Set();
+  const rows=(data||[]).filter(r=>{
+    const t=Math.floor(new Date(r.observed_at).getTime()/1000);
+    const valid=Number.isFinite(t)&&[r.open_price,r.high_price,r.low_price,r.close_price].every(v=>v!==null&&Number.isFinite(Number(v)));
+    if(!valid||seen.has(t))return false;seen.add(t);return true;
+  }).reverse();
+  if(!rows.length){candleSeries.setData([]);chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  const series=rows.map(r=>({time:Math.floor(new Date(r.observed_at).getTime()/1000),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)}));
+  candleSeries.setData(series);
+  if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
+  chartHasData=true;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;
+  const last=rows[rows.length-1],received=last.received_at?new Date(last.received_at):null;
+  $("chart-price").textContent=Number(last.close_price).toLocaleString("en-US",{maximumFractionDigits:6});
+  $("chart-time").textContent="CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+  $("chart-empty").style.display="none";
+  const age=Date.now()-new Date(last.observed_at).getTime();
+  const freshness=age<120000?"FRESH":age<600000?"AGING":"STALE";
+  $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
+  $("feed-label").textContent=freshness+" · "+(last.is_delayed?"DELAYED":"provider-labelled");
+  $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(freshness==="FRESH"?"good":freshness==="AGING"?"warn":"bad");
+  $("feed-detail").textContent="Last candle "+Math.max(0,Math.round(age/1000))+" seconds old. Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Twelve Data REST snapshots; not a tick-level WebSocket stream.";
+}
+async function syncMarket(symbol,reason="manual"){
+  if(!currentSession)return;
+  if(syncInFlight)return syncInFlight;
+  if(reason==="initial"&&Date.now()-lastSyncAt<45000)return;
+  const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
+  $("feed-label").textContent="REQUESTING TWELVE DATA";
+  syncInFlight=(async()=>{
+    try{
+      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol}});
+      if(error)throw new Error(error.message||"Twelve Data request failed");
+      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
+      lastSyncAt=Date.now();
+      await loadChart();await loadFeedStatus();
+      addMessage("assistant","DATA FEED", "Twelve Data sync completed for "+symbol+". Stored closed candles: "+JSON.stringify(data.closed_candles_stored||{})+". This is a REST snapshot, not a tick stream.");
+      return data;
+    }catch(err){
+      $("feed-label").textContent="SYNC FAILED";
+      addMessage("assistant","DATA FEED","Twelve Data sync failed: "+(err.message||"Unknown error")+". Existing candles, if any, remain labelled by their actual timestamps.");
+      await loadChart();return null;
+    }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
+  })();
+  return syncInFlight;
+}
+async function loadFeedStatus(){
+  const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});
+  if(error){$("feed-detail").textContent="Provider status unavailable: "+error.message;return;}
+  const providers=data?.providers||[];const price=providers.filter(p=>p.data_category==="price");
+  const ready=price.some(p=>p.provider==="Twelve Data"&&p.status==="connected");
+  if(!chartHasData){$("feed-pill").textContent=ready?"PROVIDER CONNECTED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":"warn");}
+  if(!ready)$("feed-detail").textContent="Twelve Data is not confirmed connected. No synthetic prices will be shown.";
+}
+$("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change");});
+$("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual"));
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart();});
+function renderAnalysis(d){
+  const a=d.analysis||{}, c=a.confirmations||{};
+  const lines=[
+    "DECISION: "+(d.decision||a.decision||"NO_TRADE"),
+    "GRADE: "+(d.grade||a.grade||"INVALID")+" · SCORE: "+(d.score??a.score??0)+"/100",
+    "DATA QUALITY: "+(d.data_quality||"unknown"),
+    "METHOD: "+(a.methodology||"Rule-based ICT/SMC structure checks; not an LLM opinion."),
+  ];
+  if(a.available_bars)lines.push("AVAILABLE CANDLES: "+JSON.stringify(a.available_bars));
+  if(a.reason)lines.push("REASON: "+a.reason);
+  if(a.timeframes)for(const tf of ["1h","5m","1m"]){const s=a.timeframes[tf];if(s)lines.push(tf.toUpperCase()+": direction="+s.direction+", liquidity sweep low/high="+s.sweepLow+"/"+s.sweepHigh+", MSS bull/bear="+s.bullishMss+"/"+s.bearishMss+", FVG bull/bear="+s.bullishFvg+"/"+s.bearishFvg+", location="+s.premiumDiscount);}
+  if(Object.keys(c).length)lines.push("CONFIRMATIONS: "+JSON.stringify(c,null,2));
+  if(a.nearby_news?.length)lines.push("NEARBY NEWS: "+a.nearby_news.map(n=>n.title+" ("+n.impact+")").join("; "));
+  if(a.execution_note)lines.push("EXECUTION: "+a.execution_note);
+  lines.push("NOTE: This is the current deterministic structure engine, not yet the conversational AI model. No live order is placed.");
+  return lines.join("\n");
+}
+async function runAnalysis(prompt){
+  if(busy)return;busy=true;$("send-analysis").disabled=true;
+  const symbol=selectedSymbol();addMessage("user","YOU",prompt);
+  const wait=addMessage("assistant","ZENTRIX","Refreshing verified Twelve Data candles before analysis…");
+  try{
+    const sync=await syncMarket(symbol,"analysis");
+    if(!sync){wait.querySelector("p").textContent="NO TRADE — the Twelve Data refresh failed. I will not analyse stale data as live.";return;}
+    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt}});
+    if(error||data?.error){wait.querySelector("p").textContent="NO TRADE — analysis failed safely: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
+    wait.querySelector("p").textContent=renderAnalysis(data);
+  }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
+  finally{busy=false;$("send-analysis").disabled=false;}
+}
 $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;$("prompt").value="";runAnalysis(p);});
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
