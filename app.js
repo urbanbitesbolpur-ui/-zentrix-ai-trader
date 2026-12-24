@@ -94,6 +94,18 @@ async function loadFeedStatus(){
 }
 $("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change");});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual"));
+const AUTO_SYNC_MS=6*60*1000;
+setInterval(()=>{
+  if(!currentSession||document.visibilityState!=="visible")return;
+  if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto");
+},15000);
+document.addEventListener("visibilitychange",()=>{
+  if(currentSession&&document.visibilityState==="visible"&&Date.now()-lastSyncAt>=AUTO_SYNC_MS){
+    syncMarket(selectedSymbol(),"auto");
+  } else if(currentSession&&document.visibilityState==="visible"){
+    loadChart();
+  }
+});
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart();});
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
@@ -144,7 +156,10 @@ async function runAnalysis(prompt){
     if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt}});
     if(error||data?.error){wait.querySelector("p").textContent="NO TRADE — analysis failed safely: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
-    wait.querySelector("p").textContent=renderAnalysis(data);
+    const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
+    const aiText=String(data.analyst_response||"").trim();
+    const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
+    wait.querySelector("p").textContent=aiText ? heading+" · "+symbol+"\\n\\n"+aiText+"\\n\\nManual execution only. No order has been placed." : renderAnalysis(data);
   }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
   finally{busy=false;$("send-analysis").disabled=false;}
 }
