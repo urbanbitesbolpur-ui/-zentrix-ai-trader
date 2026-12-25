@@ -388,3 +388,60 @@ body::after{
  .brand-mark{width:36px;height:36px;font-size:23px}
  .auth-card,.panel,.chart-panel,.analyst-panel,.calculator-panel{border-radius:13px}
 }
+
+
+/* ZENTRIX LUXE TYPOGRAPHY — refined geometric display type */
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+:root{
+ --font-display:'Sora', 'Manrope', sans-serif;
+ --font-interface:'Manrope', 'Inter', sans-serif;
+ --font-data:'Space Grotesk', 'DM Mono', monospace;
+}
+body{font-family:var(--font-interface)}
+h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
+ font-family:var(--font-display);
+ font-weight:600;
+ letter-spacing:-.045em;
+}
+.hero-copy h1,.workspace-head h1{
+ font-weight:700;
+ letter-spacing:-.065em;
+ line-height:1.04;
+}
+.brand{
+ font-family:var(--font-display);
+ font-weight:800;
+ letter-spacing:.19em;
+}
+.brand-mark{
+ font-family:var(--font-display);
+ font-weight:800;
+ font-style:italic;
+ letter-spacing:-.12em;
+}
+.button,.text-button,.auth-card input,.chat-form textarea,
+.terminal-toolbar select,.model-picker select,.premium-model-picker select{
+ font-family:var(--font-interface);
+}
+.eyebrow,.pill,.brand small,.principle b,.drawing-toolbar .drawing-label,
+.chart-foot,.chart-title small,.chart-title>div>span:first-child,
+.feed-state,#feed-label,.premium-model-picker>span{
+ font-family:var(--font-data);
+ letter-spacing:.12em;
+}
+.chart-price,.simple-calc-output strong,.calc-market-line b,
+.risk-items b{
+ font-family:var(--font-data);
+ font-weight:600;
+ letter-spacing:-.045em;
+}
+.analyst-heading h2{font-family:var(--font-display);font-weight:700;letter-spacing:-.04em}
+.analyst-heading small,.muted-copy,.auth-card label,.message,
+.chat-message .message-body,.quick-actions button{
+ font-family:var(--font-interface);
+}
+.button{font-weight:650;letter-spacing:-.01em}
+.quick-actions button{font-weight:600;letter-spacing:.005em}
+@media(max-width:600px){
+ .hero-copy h1,.workspace-head h1{letter-spacing:-.055em}
+}
