@@ -532,3 +532,10 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
  .chat-control-row .analyse-button{grid-column:1/-1}
  .timeframes button{font-size:8px}
 }
+
+/* Persistent conversation controls — matched to the existing ZENTRIX panel palette */
+.chat-history-bar{display:flex;align-items:center;gap:8px;padding:10px 0 7px;min-width:0}
+.chat-history-bar select{flex:1;min-width:0;height:36px;padding:0 10px;border:1px solid #34533d;border-radius:8px;background:#09150e;color:#e9f5ec;font:500 10px var(--font-interface)}
+.chat-history-bar .button{height:36px;padding:0 12px;white-space:nowrap;font-size:10px}
+.chat-history-bar select:focus-visible,.chat-history-bar .button:focus-visible{outline:2px solid #a7e9b8;outline-offset:2px}
+@media(max-width:600px){.chat-history-bar{gap:6px;padding:8px 0 6px}.chat-history-bar select{height:34px;font-size:9px}.chat-history-bar .button{height:34px;padding:0 9px;font-size:9px}}
