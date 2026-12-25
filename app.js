@@ -397,7 +397,11 @@ function renderAnalysis(d){
   if(a.reason)lines.push("Why: "+a.reason);
   const checks=[];
   if(Object.keys(c).length){
-    if(c.higher_timeframe_alignment!==undefined)checks.push("Higher-timeframe direction "+(c.higher_timeframe_alignment?"agrees":"is not aligned"));
+    if(c.higher_timeframe_alignment!==undefined)checks.push("1H directional bias / 4H context "+(c.higher_timeframe_alignment?"agrees":"is not aligned"));
+    if(c.setup_15m_alignment!==undefined)checks.push("15M setup "+(c.setup_15m_alignment?"aligns":"does not align"));
+    if(c.entry_5m_alignment!==undefined)checks.push("5M entry "+(c.entry_5m_alignment?"aligns":"does not align"));
+    if(c.refinement_1m_alignment!==undefined)checks.push("1M refinement "+(c.refinement_1m_alignment?"aligns":"does not align"));
+    if(c.daily_context_conflict)checks.push("1D context conflicts with the 1H directional bias");
     if(c.liquidity_sweep!==undefined)checks.push(c.liquidity_sweep?"A liquidity sweep is present":"No confirmed liquidity sweep");
     if(c.market_structure_shift!==undefined)checks.push(c.market_structure_shift?"A market structure shift is present":"No confirmed market structure shift");
     if(c.fair_value_gap!==undefined)checks.push(c.fair_value_gap?"A fair value gap is present":"No confirmed fair value gap");
@@ -408,7 +412,7 @@ function renderAnalysis(d){
   if(checks.length){lines.push("");lines.push("WHAT I CHECKED");checks.forEach(x=>lines.push("• "+x+"."));}
   if(Object.keys(t).length){
     lines.push("");lines.push("TIMEFRAME VIEW");
-    for(const tf of ["1h","5m","1m"]){const s=t[tf];if(!s)continue;
+    for(const tf of ["1h","4h","1d","30m","15m","5m","1m"]){const s=t[tf];if(!s)continue;
       lines.push(tf.toUpperCase()+": "+(s.direction==="none"?"No clear direction":s.direction.toUpperCase()+" structure")+
         "; price is in "+(s.premiumDiscount||"unknown")+"; last candle "+(s.lastClose??"unavailable")+".");
     }
