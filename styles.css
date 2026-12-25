@@ -231,3 +231,15 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 .voice-button{font-size:9px!important;padding:7px 9px!important;white-space:nowrap}
 .voice-button.listening{background:#253a1c!important;border-color:#b8f58a!important;color:#d8ffbf!important;box-shadow:0 0 0 2px #b8f58a22}
 @media(max-width:600px){.analyst-meta{gap:4px}.analyst-meta .pill{font-size:7px;padding:5px 6px}.quick-actions{margin:0 -2px}.chat-actions{align-items:flex-end}.chat-tools{gap:5px}.chat-tools>span{display:none}.voice-button{padding:7px 8px!important}}
+
+/* Autonomous chart operator: drawing controls are internal, never user-facing. */
+.drawing-toolbar.ai-internal-tools{display:none!important}
+#chart{position:relative;isolation:isolate}
+.zentrix-ai-cursor{position:absolute;z-index:12;left:0;top:0;opacity:0;pointer-events:none;display:flex;align-items:flex-start;gap:5px;transform:translate(8px,8px);filter:drop-shadow(0 2px 5px #000b);transition:opacity .2s ease}
+.zentrix-ai-cursor.is-active{opacity:1}
+.ai-cursor-arrow{font-size:25px;line-height:1;color:#c8ff9b;text-shadow:0 0 8px #9be56e,0 0 18px #9be56e88;transform:rotate(-12deg);animation:zentrixCursorFloat 1.2s ease-in-out infinite}
+.ai-cursor-label{margin:1px 0 0;padding:3px 7px;border:1px solid #668c4d;border-radius:5px;background:#0a120bea;color:#d9ffc3;font:8px 'DM Mono',monospace;letter-spacing:.09em;white-space:nowrap;box-shadow:0 0 16px #9be56e22}
+.zentrix-ai-cursor.is-drawing .ai-cursor-arrow{animation:zentrixCursorDraw .22s ease-in-out infinite alternate;text-shadow:0 0 12px #caff9b,0 0 25px #9be56e}
+@keyframes zentrixCursorFloat{50%{translate:0 -3px}}
+@keyframes zentrixCursorDraw{to{scale:1.18;rotate:-8deg}}
+@media(prefers-reduced-motion:reduce){.ai-cursor-arrow,.zentrix-ai-cursor.is-drawing .ai-cursor-arrow{animation:none}}
