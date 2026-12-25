@@ -25,6 +25,7 @@ function subscribeMarketData(){
       realtimeReloadTimer=setTimeout(async()=>{
         latestAnalysis=null;
         await loadChart();
+        chart?.timeScale().scrollToRealTime();
         const status=$("chart-overlay-status");if(status)status.textContent="New candle received · run Analyse to refresh ICT / SMC marks";
       },250);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
