@@ -155,7 +155,7 @@ async function loadConversationList(){
 }
 async function loadConversation(conversationId){
  const conversation=chatConversations.find(item=>item.id===conversationId);if(!conversation)return;
- if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;}
+ if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;await persistCurrentChat();}
  chatRestoreInProgress=true;activeConversationId=conversationId;
  if([...$("symbol").options].some(option=>option.value===conversation.symbol))$("symbol").value=conversation.symbol;
  activeTf=["1m","5m","15m","30m","1h","4h","1d"].includes(conversation.active_timeframe)?conversation.active_timeframe:"1m";
@@ -198,6 +198,8 @@ async function initChatHistory(){
   $("analysis-stage").textContent="Chat history could not be loaded. Check your connection and reload.";
  }
 }
+$("conversation-select")?.addEventListener("change",()=>{const id=$("conversation-select").value;if(id&&id!==activeConversationId)loadConversation(id).catch(error=>console.warn("Could not restore saved chat",error));});
+$("new-chat")?.addEventListener("click",()=>createNewConversation().catch(error=>addMessage("assistant","CHAT HISTORY","A new chat could not be created: "+(error?.message||"Unknown error"))));
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
 function subscribeMarketData(){
@@ -220,11 +222,11 @@ function subscribeMarketData(){
       },100);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();initChatHistory().then(()=>loadFeedStatus()).then(()=>syncMarket(selectedSymbol(),"initial")).catch(error=>console.warn("Workspace initialization failed",error));}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();initChatHistory().then(()=>syncMarket(selectedSymbol(),"initial")).catch(error=>console.warn("Workspace initialization failed",error));}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
-$("signout").addEventListener("click",async()=>{if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;showAuth();});
+$("signout").addEventListener("click",async()=>{if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;await persistCurrentChat().catch(()=>{});}if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;activeConversationId=null;chatConversations=[];showAuth();});
 function selectedSymbol(){return $("symbol").value;}
 function drawingStorageKey(){return "zentrix.drawings.v2."+(activeConversationId||"default")+"."+selectedSymbol()+"."+activeTf;}
 function loadUserDrawings(){
@@ -994,7 +996,7 @@ calculatePosition();
 document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("click",()=>setDrawingTool(b.dataset.drawTool)));
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
-supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
+supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;activeConversationId=null;chatConversations=[];if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;}showAuth();}});
 let savedRouterModel=null,modelPickerV3=false;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");modelPickerV3=localStorage.getItem("zentrix_model_picker_v3")==="1";}catch(_){}
 if(!modelPickerV3){
  if(!Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedRouterModel)) savedRouterModel=ZENTRIX_DEFAULT_AI_MODEL;
