@@ -397,8 +397,13 @@ function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
- let nextClose=Number.isFinite(last)?last+(liveCandle&&liveCandle.time===last?step:step*2):Math.floor(now/step)*step+step;
- if(nextClose<=now)nextClose+=(Math.floor((now-nextClose)/step)+1)*step;
+ if(!Number.isFinite(last)){el.textContent="--:--";return;}
+ // Stored history contains closed candles; a live stream may append the forming candle.
+ // Infer the candle state from its feed timestamp so reconnects do not reset the clock.
+ const candleIsForming=last+step>now;
+ const nextClose=last+(candleIsForming?step:step*2);
+ // Never roll a stale or closed-market timestamp forward to an invented future candle.
+ if(nextClose<=now){el.textContent="--:--";updateCandleClockProvider();updateCandleClockAnchor();return;}
  const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
  el.textContent=step>=3600?String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0"):String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
