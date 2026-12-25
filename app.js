@@ -906,6 +906,8 @@ function renderMarketEvidence(d){
   if(tech?.momentum?.rsi14!==null&&tech?.momentum?.rsi14!==undefined)line+="; RSI14 "+tech.momentum.rsi14;
   if(tech?.momentum?.macd)line+="; MACD histogram "+tech.momentum.macd.histogram;
   if(tech?.volatility?.atr14!==null&&tech?.volatility?.atr14!==undefined)line+="; ATR14 "+tech.volatility.atr14;
+  if(tech?.volatility?.adx14!==null&&tech?.volatility?.adx14!==undefined)line+="; ADX14 "+tech.volatility.adx14;
+  if(tech?.breakout_reference?.status)line+="; Donchian "+tech.breakout_reference.status;
   if(frame?.bullishMss)line+="; bullish MSS";
   if(frame?.bearishMss)line+="; bearish MSS";
   if(frame?.sweepLow)line+="; low sweep";
@@ -1027,7 +1029,7 @@ async function runAnalysis(prompt){
   const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
   const analysisRequestPrompt=chartActionFollowup?"Continue the previous chart analysis for "+symbol+". Reassess the current evidence and respond to this follow-up without adding unrelated chart annotations. User request: "+prompt:effectivePrompt;
  const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader)\b/i.test(effectivePrompt);
- const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\b/i.test(effectivePrompt);
+ const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|adx|atr|bollinger|donchian|breakout|mean reversion|momentum|trend following|price action|trendline|trend analysis|scalping|swing trading)\b/i.test(effectivePrompt);
  const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt);
  const explicitTradeDecision=/\b(?:should i (?:buy|sell|enter|trade)|trade plan|trade setup|setup candidate|buy signal|sell signal|buy candidate|sell candidate|entry (?:plan|level|price)|stop loss|take profit|long or short|go long|go short|enter (?:long|short)|is this a good trade|find (?:me )?a trade|trade opportunity|where (?:should|would) i enter)\b/i.test(effectivePrompt);
  const useStructuralTradeGate=wantsExplicitSMC;
