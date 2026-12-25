@@ -422,6 +422,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const userPrompt = String(body?.prompt ?? "").slice(0, 80000).trim();
+    const explicitIctSmcMethod = /\b(ict|smc|smart money concepts|liquidity sweep|order block|fvg|fair value gap|bos|mss|premium discount)\b/i.test(userPrompt);
 
     if (body?.mode === "conversation_stream") {
       const chartContext = body?.chart_context && typeof body.chart_context === "object"
@@ -553,8 +554,8 @@ Deno.serve(async (req: Request) => {
         "1h": calculateIndicators(h1), "4h": calculateIndicators(h4), "1d": calculateIndicators(d1),
       };
 
-      // Fixed hierarchy: 1H bias -> 15M setup -> 5M entry -> 1M refinement.
-      // 4H confirms higher-timeframe context; an opposing 1D bias blocks a candidate.
+      // This is the ICT/SMC structural filter, retained as one evidence family.
+      // Adaptive and non-ICT requests must not treat it as a universal strategy veto.
       direction = sh1.direction;
       const higherAligned = direction !== "none" && sh4.direction === direction;
       const dailyConflict = direction !== "none" && sd1.direction !== "none" && sd1.direction !== direction;
@@ -589,6 +590,13 @@ Deno.serve(async (req: Request) => {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
         methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. ICT/SMC concepts are available but are not mandatory for the narrative. Volume-derived methods are unavailable without volume data.",
+        structural_filter: {
+          method: "ICT/SMC structure",
+          requested_by_user: explicitIctSmcMethod,
+          decision,
+          mandatory_conditions_passed: mandatory,
+          note: "This is one evidence family. It is not a universal veto for adaptive or non-ICT methods unless the user explicitly requests ICT/SMC.",
+        },
         candle_format: "[unix_seconds, open, high, low, close]; last 60 validated closed candles per available timeframe.",
         ohlc_candles: ohlcCandles,
         technical_indicators: technicalIndicators,
@@ -660,6 +668,8 @@ Deno.serve(async (req: Request) => {
     const safeContext = {
       symbol, decision, grade, score, data_quality: dataQuality,
       mandatory_conditions_passed: mandatory,
+      structural_filter_requested: explicitIctSmcMethod,
+      requested_methodology: explicitIctSmcMethod ? "ICT_SMC" : "ADAPTIVE_MULTI_METHOD",
       evidence: detail,
       checks,
       execution_mode: "manual_only",
@@ -728,7 +738,7 @@ Deno.serve(async (req: Request) => {
       timeframe_context: { directional_bias: ["1h"], higher_context: ["4h", "1d"], setup: ["15m"], entry: ["5m"], refinement: ["1m"], additional_context: ["30m"], inspected_at: new Date().toISOString() },
       strategy_name: "ADAPTIVE_MULTI_METHOD_EVIDENCE",
       grade, health_score: score,
-      confidence_note: decision === "WATCH" ? "Candidate only; execution gates are not yet satisfied." : "No trade. Required data or setup conditions are missing.",
+      confidence_note: decision === "WATCH" ? "ICT/SMC structural filter indicates a candidate only; execution gates are not yet satisfied." : !explicitIctSmcMethod ? "Adaptive multi-method evidence recorded. The ICT/SMC structural filter is not a universal veto for other requested methods." : "ICT/SMC structural filter did not qualify a candidate; required conditions are missing.",
       data_quality: dataQuality,
       mandatory_conditions_passed: mandatory,
       decision,
