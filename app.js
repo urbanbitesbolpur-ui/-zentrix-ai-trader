@@ -267,29 +267,8 @@ function overlayFollowup(prompt){
 }
 
 function formatAnalystResponse(raw,symbol,prompt=""){
-  let value=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"").replace(/\*\*/g,"").replace(/[*_\`#]/g,"").trim();
-  const isPosition=/(already|just|have|has|got).{0,35}(executed|placed|opened|entered)|\b(position|running trade|in a trade|my trade)\b/i.test(prompt);
-  value=value.replace(/^\s*(?:[-•]|\d+[.)])\s*/gm,"").replace(/\n{3,}/g,"\n\n");
-  if(isPosition){
-    value=value.replace(/(?:Execution status|Manual execution only)[\s\S]*$/i,"").trim();
-    return value;
-  }
-  const re=/(Decision|Why|What's missing|What is missing|Next safe action)\s*:\s*/ig;
-  const matches=[...value.matchAll(re)];
-  if(!matches.length){
-    return "Decision: "+(value||"No reliable analysis was returned.")+"\n\nWhat's missing: Not clearly specified.\n\nNext safe action: Wait for a verified assessment.";
-  }
-  const fields={};
-  for(let i=0;i<matches.length;i++){
-    const key=matches[i][1].toLowerCase().replace("what is missing","what's missing");
-    const from=matches[i].index+matches[i][0].length;
-    const to=i+1<matches.length?matches[i+1].index:value.length;
-    fields[key]=value.slice(from,to).trim().replace(/[.\s]+$/,"");
-  }
-  return "Decision: "+(fields["decision"]||"No trade")+
-    "\n\nWhy: "+(fields["why"]||"The available evidence does not justify an entry.")+
-    "\n\nWhat's missing: "+(fields["what's missing"]||"No critical data was specified.")+
-    "\n\nNext safe action: "+(fields["next safe action"]||"Wait for the required evidence.");
+  const value=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"").replace(/\*\*/g,"").replace(/\`/g,"").trim();
+  return value||"NO TRADE\n\n- No reliable analyst explanation was returned.\n- Wait for a verified assessment.";
 }
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
