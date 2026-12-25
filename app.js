@@ -19,7 +19,25 @@ function candleOpenTime(row,timeframe=activeTf){const raw=row?.raw_metadata?.can
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
 function authMessage(text,error=false){$("auth-message").textContent=text;$("auth-message").style.color=error?"var(--red)":"var(--amber)";}
-function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const p=document.createElement("p");p.textContent=text;el.append(b,p);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
+function formatMessageHtml(text){
+ const lines=String(text??"").replace(/\\n/g,"\n").replace(/\r/g,"").split("\n");
+ const out=[];let list=null,paragraph=[];
+ const flush=()=>{if(paragraph.length){out.push("<p>"+paragraph.map(esc).join(" ")+"</p>");paragraph=[];}};
+ const close=()=>{if(list){out.push("</"+list+">");list=null;}};
+ for(const raw of lines){
+  const line=raw.trim();if(!line){flush();close();continue;}
+  const bullet=line.match(/^(?:[-•▪]|\*)\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
+  if(bullet||numbered){flush();const type=numbered?"ol":"ul";if(list!==type){close();out.push("<"+type+">");list=type;}out.push("<li>"+esc((bullet||numbered)[1])+"</li>");continue;}
+  const heading=line.match(/^([A-Z][A-Z0-9 /&·()_-]{2,48})\s*:?$/);
+  const label=line.match(/^(Decision|Market bias|Setup quality|Data quality|Data|Why|Evidence|Entry|Stop[- ]loss|Take[- ]profit|Targets?|Invalidation|What's missing|What is missing|Next safe action|Risk|Timeframe view)\s*:\s*(.*)$/i);
+  if(heading){flush();close();out.push("<h4>"+esc(line.replace(/:$/,""))+"</h4>");continue;}
+  if(label){flush();close();out.push("<p class='message-labeled'><strong>"+esc(label[1])+":</strong>"+(label[2]?" "+esc(label[2]):"")+"</p>");continue;}
+  paragraph.push(line);
+ }
+ flush();close();return out.join("")||"<p>No response content was returned.</p>";
+}
+function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
+function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
 function subscribeMarketData(){
@@ -352,42 +370,43 @@ async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
   if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
-  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking the latest market data and structure.":feedProbeQuestion?"I’m checking the separate BiQuote feed.":"");
+  const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
   try{
-    if(chartAccessQuestion){wait.querySelector("p").textContent=await getChartAccessAnswer(symbol);return;}
+    if(chartAccessQuestion){wait.querySelector(".message-body").textContent=await getChartAccessAnswer(symbol);return;}
     if(feedProbeQuestion){
       const {data,error}=await supabase.functions.invoke("zentrix-biquote-test",{body:{}});
-      if(error||data?.error){wait.querySelector("p").textContent="BiQuote diagnostic could not complete: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
+      if(error||data?.error){wait.querySelector(".message-body").textContent="BiQuote diagnostic could not complete: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
       const q=data.quote||{}, h=data.health||{}, c=data.candles||{};
       const stamp=q.timestamp?new Date(q.timestamp).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not supplied";
       const price=q.mid!==null&&q.mid!==undefined?String(q.mid):"unavailable";
-      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE CONFIRMED":"NO FRESH QUOTE — STALE OR UNAVAILABLE")+"\nHealth service: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\nMarket state: "+(q.market_state||"not supplied")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nRead-only diagnostic only. A healthy service does not mean a live market quote. BiQuote prices are indicative, may differ from OANDA:XAUUSD, and are not approved for trading decisions.";
+      wait.querySelector(".message-body").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE CONFIRMED":"NO FRESH QUOTE — STALE OR UNAVAILABLE")+"\nHealth service: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\nMarket state: "+(q.market_state||"not supplied")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nRead-only diagnostic only. A healthy service does not mean a live market quote. BiQuote prices are indicative, may differ from OANDA:XAUUSD, and are not approved for trading decisions.";
       return;
     }
     if(marketMode){
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
        for(const tf of requiredFrames){
          const synced=await syncMarket(symbol,"analysis",tf);
-         if(!synced){wait.querySelector("p").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
+         if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
        }
      }
-    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
+    setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
+     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
       if(error?.context&&typeof error.context.json==="function"){
         try{const body=await error.context.json();message=body?.instruction||body?.error||body?.message||message;}catch(_){}
       }
-      wait.querySelector("p").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
+      wait.querySelector(".message-body").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
       return;
     }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     if(marketMode){latestAnalysis={...data,stale:false};drawChartOverlays();}
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
-    wait.querySelector("p").textContent=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
-    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector("p").textContent+="\n\nAI explanation service: "+(data.ai_status==="not_configured"?"not configured; deterministic chart analysis is shown.":"temporarily unavailable; deterministic chart analysis is shown.");
-  }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
-  finally{busy=false;$("send-analysis").disabled=false;}
+    wait.querySelector(".message-body").textContent=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
+    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").textContent+="\n\nAI explanation service: "+(data.ai_status==="not_configured"?"not configured; deterministic chart analysis is shown.":"temporarily unavailable; deterministic chart analysis is shown.");
+  }catch(err){wait.querySelector(".message-body").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
+  finally{busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);}
 }
 $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;$("prompt").value="";runAnalysis(p);});
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
