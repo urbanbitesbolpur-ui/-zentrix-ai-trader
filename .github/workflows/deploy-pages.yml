@@ -23,6 +23,8 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Validate JavaScript syntax
+        run: node --input-type=module --check < app.js
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
