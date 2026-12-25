@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 function kolkataDate(time,withDate=true){
@@ -56,7 +56,7 @@ function subscribeMarketData(){
         if(latestAnalysis)latestAnalysis.stale=true;
         try{applyRealtimeCandle(newest);chart?.timeScale().scrollToRealTime();}
         catch(_){loadChart();}
-        const status=$("chart-overlay-status");if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
+        const status=$("chart-overlay-status");if(status)status.textContent=overlaysEnabled?"DRAWINGS SHOWN · DATA UPDATED":"CHART CLEAN · DRAWINGS HIDDEN";
       },100);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
@@ -221,7 +221,7 @@ function drawChartOverlays(){
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="AI DRAWINGS · HIDDEN";return;}
+ const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="CHART CLEAN · DRAWINGS HIDDEN";return;}
  const raw=currentTimeframeDrawings();let items=raw;
  if(overlayFilter==="all"){
   items=activeTf==="1m"
@@ -229,7 +229,7 @@ function drawChartOverlays(){
    :raw.filter(d=>d.type==="liquidity"||(d.type==="range"&&d.label==="Equilibrium 50%")||((d.type==="fvg"||d.type==="order_block")&&d.status!=="invalidated")||(d.type==="event"&&d.status==="confirmed"));
  }
  const ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
- if(!items.length){if(status)status.textContent=latestAnalysis?"AI DRAWINGS · NO CONFIRMED MARKS ON "+activeTf.toUpperCase():"AI DRAWINGS · RUN ANALYSIS";return;}
+ if(!items.length){if(status)status.textContent="CHART CLEAN · NO DRAWINGS SHOWN";return;}
  const xTime=t=>{const x=ts.timeToCoordinate(t);if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
  const col=d=>d.direction==="buy"?"#8bdc78":d.direction==="sell"?"#ef8585":"#b7c3cf";
  const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+10,xx=Math.max(3,Math.min(pw-tw,x)),yy=Math.max(13,Math.min(h-5,y));c.fillStyle="#070d09ee";c.fillRect(xx,yy-12,tw,16);c.fillStyle=color;c.fillText(s,xx+5,yy);};
@@ -252,7 +252,7 @@ function drawChartOverlays(){
    c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);
   }
  }
- c.restore();if(status)status.textContent="AI DRAWINGS · "+activeTf.toUpperCase()+" · "+items.length+" SELECTIVE MARKS · "+(latestAnalysis?.stale?"REFERENCE":"CURRENT");
+ c.restore();if(status)status.textContent="DRAWINGS SHOWN · "+activeTf.toUpperCase()+" · "+items.length+" MARKS";
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
