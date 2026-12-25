@@ -86,6 +86,28 @@ function onDrawingPointerUp(){if(dragState){dragState=null;saveUserDrawings();}}
 function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverlays();}
 function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
 
+
+let aiCursorNode=null,aiCursorRun=0;
+function ensureAICursor(){
+ const host=$("chart");if(!host)return null;
+ if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">ZENTRIX AI</span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
+ return aiCursorNode;
+}
+async function animateAIDrawings(){
+ const run=++aiCursorRun,node=ensureAICursor();if(!node||!chart||!candleSeries||!chartHasData)return;
+ const ts=chart.timeScale(),pw=ts.width(),items=currentTimeframeDrawings().slice(0,14),targets=[];
+ for(const d of items){
+  const add=(time,price)=>{const x=time!=null?ts.timeToCoordinate(Number(time)):pw-90,y=Number.isFinite(Number(price))?candleSeries.priceToCoordinate(Number(price)):null;if(x!=null&&y!=null&&Number.isFinite(x)&&Number.isFinite(y))targets.push({x:Math.max(8,Math.min(pw-8,x)),y:Math.max(8,Math.min($("chart").clientHeight-8,y)),label:d.label||d.type||"MARKING"});};
+  if(d.type==="liquidity"||d.type==="range"||d.type==="inducement")add(d.startTime,d.price);
+  else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){add(d.startTime,d.priceHigh);add(d.endTime,d.priceLow);}
+  else if(d.type==="event")add(d.time,d.price);
+ }
+ if(!targets.length)return;
+ node.classList.add("is-active");node.style.opacity="1";
+ for(const p of targets){if(run!==aiCursorRun)return;node.querySelector(".ai-cursor-label").textContent=String(p.label).toUpperCase().slice(0,28);const from=node.getBoundingClientRect(),hostRect=$("chart").getBoundingClientRect();const x=p.x,y=p.y;node.animate([{transform:getComputedStyle(node).transform==="none"?"translate(8px,8px)":getComputedStyle(node).transform},{transform:"translate("+x+"px,"+y+"px)"}],{duration:520,easing:"cubic-bezier(.2,.8,.2,1)",fill:"forwards"});await new Promise(resolve=>setTimeout(resolve,560));if(run!==aiCursorRun)return;node.classList.add("is-drawing");await new Promise(resolve=>setTimeout(resolve,220));node.classList.remove("is-drawing");}
+ if(run===aiCursorRun){await new Promise(resolve=>setTimeout(resolve,650));node.classList.remove("is-active");node.style.opacity="0";}
+}
+
 function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
