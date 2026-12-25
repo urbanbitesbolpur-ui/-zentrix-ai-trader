@@ -181,7 +181,7 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;if($("calc-symbol")){$("calc-symbol").value=selectedSymbol();updateCalcSpec();calculatePosition();}subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
@@ -451,5 +451,5 @@ const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt; $("chat-form").requestSubmit(); }));
-$("overlay-toggle")?.addEventListener("click",()=>{overlaysEnabled=!overlaysEnabled;$("overlay-toggle").textContent=overlaysEnabled?"ICT / SMC ON":"ICT / SMC OFF";drawChartOverlays();});
+
 
