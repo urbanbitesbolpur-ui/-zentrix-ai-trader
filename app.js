@@ -39,18 +39,19 @@ function formatMessageHtml(text){
  flush();close();return out.join("")||"<p>No response content was returned.</p>";
 }
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
-const ZENTRIX_AI_MODELS={"anthropic/claude-sonnet-4.6":"Claude Sonnet 4.6"};
+const ZENTRIX_DEFAULT_AI_MODEL="qwen/qwen3.8-max:free";
+const ZENTRIX_AI_MODELS={"qwen/qwen3.8-max:free":"Qwen3.8 Max Free","moonshotai/kimi-k3.1-pro":"Kimi K3.1 Pro","anthropic/claude-sonnet-4.6":"Claude Sonnet 4.6"};
 function selectedAIChoice(){
  const select=$("ai-choice");const raw=select?.value||"";
  const split=raw.indexOf("|");
  if(split>0)return {provider:raw.slice(0,split),model:raw.slice(split+1)};
- let provider="openrouter",model="anthropic/claude-sonnet-4.6";
+ let provider="openrouter",model=ZENTRIX_DEFAULT_AI_MODEL;
  try{model=localStorage.getItem("zentrix_openrouter_model")||model;}catch(_){}
  return {provider,model};
 }
 function selectedAIProvider(){return "openrouter";}
 function selectedAIModel(){return selectedOpenRouterModel();}
-function selectedOpenRouterModel(){const c=selectedAIChoice();return c.provider==="openrouter"&&/^[A-Za-z0-9._/-]{2,120}$/.test(c.model)?c.model:"anthropic/claude-sonnet-4.6";}
+function selectedOpenRouterModel(){const c=selectedAIChoice();return c.provider==="openrouter"&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,c.model)?c.model:ZENTRIX_DEFAULT_AI_MODEL;}
 function selectedAIModelName(){const model=selectedOpenRouterModel();return ZENTRIX_AI_MODELS[model]||model;}
 function syncAIProviderUI(){
  const choice=selectedAIChoice(),select=$("ai-choice");
@@ -764,11 +765,16 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
-let savedRouterModel=null;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");}catch(_){}
+let savedRouterModel=null,modelPickerV2=false;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");modelPickerV2=localStorage.getItem("zentrix_model_picker_v2")==="1";}catch(_){}
+if(!modelPickerV2){
+ if(savedRouterModel==="anthropic/claude-sonnet-4.6"||!Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedRouterModel)) savedRouterModel=ZENTRIX_DEFAULT_AI_MODEL;
+ try{localStorage.setItem("zentrix_openrouter_model",savedRouterModel);localStorage.setItem("zentrix_model_picker_v2","1");}catch(_){}
+}
 const aiChoice=$("ai-choice");
 if(aiChoice){
- const legacyChoice="openrouter|"+(savedRouterModel==="anthropic/claude-sonnet-4.6"?savedRouterModel:"anthropic/claude-sonnet-4.6");
- if([...aiChoice.options].some(o=>o.value===legacyChoice))aiChoice.value=legacyChoice;
+ const initialModel=Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedRouterModel)?savedRouterModel:ZENTRIX_DEFAULT_AI_MODEL;
+ const initialChoice="openrouter|"+initialModel;
+ if([...aiChoice.options].some(o=>o.value===initialChoice))aiChoice.value=initialChoice;
  aiChoice.addEventListener("change",()=>{
   const choice=selectedAIChoice();
   try{localStorage.setItem("zentrix_openrouter_model",choice.model);}catch(_){}
