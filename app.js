@@ -8,6 +8,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
 let aiOverlaySelection=[],aiStructureDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
+let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 const tfMaxAgeMs={"1m":180000,"5m":420000,"15m":1020000,"30m":1920000,"1h":3720000,"4h":15000000,"1d":259200000};
@@ -105,11 +106,108 @@ function subscribeMarketData(){
       },100);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadChart().then(()=>loadLatestAnalysis(selectedSymbol()));subscribeMarketData();loadFeedStatus().then(()=>syncMarket(selectedSymbol(),"initial"));}
+
+function closeLiveMarketStream(manual=false){
+  ++liveStreamGeneration;
+  if(liveReconnectTimer){clearTimeout(liveReconnectTimer);liveReconnectTimer=null;}
+  const ws=liveMarketSocket;liveMarketSocket=null;
+  if(ws){try{ws.onclose=null;ws.close(1000,"workspace stream reset");}catch(_){}}
+  liveCandle=null;liveStreamSymbol=null;
+  if(manual)liveStreamBlocked=false;
+}
+function scheduleLiveReconnect(symbol,generation){
+  if(!currentSession||liveStreamBlocked||generation!==liveStreamGeneration||symbol!==selectedSymbol())return;
+  if(liveReconnectTimer)clearTimeout(liveReconnectTimer);
+  const delay=Math.min(15000,1000*Math.pow(2,Math.min(liveReconnectAttempt++,4)));
+  liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
+}
+function connectLiveMarketStream(){
+  if(!currentSession||!currentSession.access_token||document.visibilityState==="hidden")return;
+  const symbol=selectedSymbol();
+  if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
+  closeLiveMarketStream(false);
+  const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol)+"&token="+encodeURIComponent(currentSession.access_token);
+  liveStreamSymbol=symbol;liveCandle=null;
+  try{
+    const ws=new WebSocket(socketUrl);liveMarketSocket=ws;
+    $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
+    $("feed-detail").textContent="Authenticating a private Twelve Data stream for "+symbol+". Provider credentials remain server-side.";
+    ws.onopen=()=>{if(generation!==liveStreamGeneration)return;liveReconnectAttempt=0;};
+    ws.onmessage=event=>{
+      if(generation!==liveStreamGeneration)return;
+      let message;try{message=JSON.parse(event.data);}catch(_){return;}
+      if(message.type==="stream_connected"){
+        $("feed-label").textContent="LIVE STREAM CONNECTED";
+        $("feed-pill").textContent="LIVE · TWELVE DATA";$("feed-pill").className="pill good";
+        $("feed-detail").textContent="Twelve Data live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
+        return;
+      }
+      if(message.type==="tick"){applyLiveTick(message);return;}
+      if(message.type==="stream_restarting"||message.type==="stream_disconnected"){
+        $("feed-label").textContent="RECONNECTING LIVE STREAM";
+        $("feed-detail").textContent="Refreshing the secure market-data connection. Historical candles remain visible.";
+        return;
+      }
+      if(message.type==="stream_error"){
+        liveStreamBlocked=true;
+        $("feed-label").textContent="LIVE STREAM UNAVAILABLE";
+        $("feed-pill").textContent="STREAM UNAVAILABLE";$("feed-pill").className="pill warn";
+        $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your Twelve Data WebSocket plan and XAUUSD symbol entitlement.";
+        try{ws.close(1011,"provider stream unavailable");}catch(_){}
+      }
+    };
+    ws.onerror=()=>{if(generation===liveStreamGeneration){$("feed-label").textContent="LIVE STREAM CONNECTION ERROR";}};
+    ws.onclose=()=>{if(generation!==liveStreamGeneration)return;liveMarketSocket=null;liveCandle=null;scheduleLiveReconnect(symbol,generation);};
+  }catch(error){
+    $("feed-label").textContent="LIVE STREAM ERROR";
+    $("feed-detail").textContent=String(error?.message||error);
+    scheduleLiveReconnect(symbol,generation);
+  }
+}
+function applyLiveTick(tick){
+  if(!candleSeries||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
+  const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
+  if(!Number.isFinite(timeMs)||timeMs<=0)return;
+  const received=Date.parse(tick.received_at||"");
+  liveServerOffsetMs=Number.isFinite(received)?received-Date.now():0;
+  liveLastTickAt=Date.now();
+  const step=tfSeconds[activeTf]||60,bucket=Math.floor(timeMs/1000/step)*step,price=Number(tick.price);
+  const lastLoaded=barTimes.length?barTimes[barTimes.length-1]:0;
+  if(bucket<lastLoaded)return;
+  if(!liveCandle||bucket>liveCandle.time){
+    liveCandle={time:bucket,open:price,high:price,low:price,close:price};
+    liveCandlePartial=(Math.floor(timeMs/1000)-bucket)>2;
+  }else if(bucket===liveCandle.time){
+    liveCandle.high=Math.max(liveCandle.high,price);
+    liveCandle.low=Math.min(liveCandle.low,price);
+    liveCandle.close=price;
+  }else return;
+  try{
+    candleSeries.update(liveCandle);
+    if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
+  }catch(_){return;}
+  $("chart-price").textContent=price.toLocaleString("en-US",{maximumFractionDigits:6});
+  $("chart-time").textContent=(liveCandlePartial?"LIVE CANDLE · PARTIAL SINCE CONNECTION":"LIVE CANDLE · STREAM BUILT")+" · "+new Date(timeMs).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+  $("feed-label").textContent="LIVE · "+tick.provider;
+  $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
+  $("feed-detail").textContent=tick.provider+" · "+tick.symbol+" · last tick "+Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000))+"s ago. Bid "+(tick.bid??"—")+" / Ask "+(tick.ask??"—")+". First candle after connecting is marked partial; live ticks are not substituted for broker execution prices.";
+  if(latestAnalysis)latestAnalysis.stale=true;
+  chart?.timeScale().scrollToRealTime();
+  drawChartOverlays();
+}
+function updateCandleCountdown(){
+  const el=$("candle-countdown");if(!el)return;
+  const step=tfSeconds[activeTf]||60,now=Math.floor((Date.now()+liveServerOffsetMs)/1000),remaining=step-(now%step);
+  const mm=String(Math.floor(remaining/60)).padStart(2,"0"),ss=String(remaining%60).padStart(2,"0");
+  el.textContent=activeTf.toUpperCase()+" CLOSES "+(step>=3600?String(Math.floor(remaining/3600)).padStart(2,"0")+":"+String(Math.floor((remaining%3600)/60)).padStart(2,"0")+":"+ss:mm+":"+ss);
+}
+setInterval(updateCandleCountdown,250);
+
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadChart().then(()=>loadLatestAnalysis(selectedSymbol()));subscribeMarketData();loadFeedStatus().then(()=>syncMarket(selectedSymbol(),"initial"));connectLiveMarketStream();}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
-$("signout").addEventListener("click",async()=>{if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;showAuth();});
+$("signout").addEventListener("click",async()=>{closeLiveMarketStream(true);if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;showAuth();});
 function selectedSymbol(){return $("symbol").value;}
 function drawingStorageKey(){return "zentrix.drawings.v1."+selectedSymbol()+"."+activeTf;}
 function loadUserDrawings(){try{const v=JSON.parse(localStorage.getItem(drawingStorageKey())||"[]");userDrawings=Array.isArray(v)?v.filter(d=>d&&d.id&&Array.isArray(d.points)):[];}catch(_){userDrawings=[];}selectedUserDrawingId=null;drawingDraft=null;drawChartOverlays();}
@@ -455,9 +553,9 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
-$("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
-const AUTO_SYNC_MS=6*60*1000;
+$("symbol").addEventListener("change",async()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);connectLiveMarketStream();});
+$("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();syncMarket(selectedSymbol(),"manual",activeTf);});
+const AUTO_SYNC_MS=30*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
@@ -469,7 +567,7 @@ document.addEventListener("visibilitychange",()=>{
     loadChart();
   }
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
 function buildAIStructureDrawings(){
