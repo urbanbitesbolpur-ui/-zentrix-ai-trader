@@ -8,6 +8,8 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
+const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
+function candleOpenTime(row,timeframe=activeTf){const raw=row?.raw_metadata?.candle_open;const parsed=raw?Date.parse(raw):NaN;const observed=Date.parse(row?.observed_at);const ms=Number.isFinite(parsed)?parsed:(Number.isFinite(observed)?observed-(tfSeconds[timeframe]||60)*1000:NaN);return Number.isFinite(ms)?Math.floor(ms/1000):NaN;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
 function authMessage(text,error=false){$("auth-message").textContent=text;$("auth-message").style.color=error?"var(--red)":"var(--amber)";}
@@ -49,7 +51,7 @@ function initChart(){
 }
 function applyRealtimeCandle(row){
   if(!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
-  const time=Math.floor(new Date(row.observed_at).getTime()/1000);
+  const time=candleOpenTime(row,row.timeframe);
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
   if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v)))return;
   candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});
@@ -65,7 +67,7 @@ async function loadChart(){
   const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · Twelve Data stored candles";
   if(!chartHasData)setChartMessage("Loading verified candles…");
   const {data,error}=await supabase.from("market_data")
-    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at")
+    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
     .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
     .order("observed_at",{ascending:false}).limit(500);
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");return;}
@@ -76,7 +78,7 @@ async function loadChart(){
     if(!valid||seen.has(t))return false;seen.add(t);return true;
   }).reverse();
   if(!rows.length){candleSeries.setData([]);drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
-  const series=rows.map(r=>({time:Math.floor(new Date(r.observed_at).getTime()/1000),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)}));
+  const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);
   drawChartOverlays();
   if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
