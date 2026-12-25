@@ -670,11 +670,11 @@ async function runAnalysis(prompt){
       overlaysEnabled=wantsChartDraw;
       aiOverlaySelection=[];
       if(wantsChartDraw){
-        if(/\\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\\b/i.test(effectivePrompt))aiOverlaySelection.push("liquidity");
-        if(/\\b(equilibrium|\\beq\\b|premium|discount|dealing range)\\b/i.test(effectivePrompt))aiOverlaySelection.push("range","premium_zone","discount_zone");
-        if(/\\b(fvg|fair value gap|imbalance)\\b/i.test(effectivePrompt))aiOverlaySelection.push("fvg");
-        if(/\\b(order block|\\bob\\b)\\b/i.test(effectivePrompt))aiOverlaySelection.push("order_block");
-        if(/\\b(bos|choch|mss|market structure shift|break of structure)\\b/i.test(effectivePrompt))aiOverlaySelection.push("event");
+        if(/\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\b/i.test(effectivePrompt))aiOverlaySelection.push("liquidity");
+        if(/\b(equilibrium|\beq\b|premium|discount|dealing range)\b/i.test(effectivePrompt))aiOverlaySelection.push("range","premium_zone","discount_zone");
+        if(/\b(fvg|fair value gap|imbalance)\b/i.test(effectivePrompt))aiOverlaySelection.push("fvg");
+        if(/\b(order block|\bob\b)\b/i.test(effectivePrompt))aiOverlaySelection.push("order_block");
+        if(/\b(bos|choch|mss|market structure shift|break of structure)\b/i.test(effectivePrompt))aiOverlaySelection.push("event");
       }
       overlayFilter="all";
       drawChartOverlays();
