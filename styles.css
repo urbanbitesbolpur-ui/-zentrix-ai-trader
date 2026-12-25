@@ -175,3 +175,28 @@ body{background:radial-gradient(ellipse at 18% -15%,#1a202b 0%,#090d14 42%,#0608
 @media(max-width:1100px){.calculator-layout{grid-template-columns:1fr}.calculator-results{order:2}.calculator-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.app-shell{padding:0 13px}.main-grid{grid-template-columns:1fr}#chart{height:58vh;min-height:390px}.analyst-panel{min-height:440px}.chat-log{max-height:360px}}
 @media(max-width:600px){.workspace-head{flex-direction:row;align-items:center}.workspace-head h1{font-size:20px}.terminal-toolbar{gap:8px}.timeframes{width:100%;justify-content:space-between;overflow-x:auto}.timeframes button{padding:8px 9px}.main-grid{grid-template-columns:1fr}#chart{height:52vh;min-height:350px;max-height:560px}.calculator-panel{padding:13px}.calculator-head{flex-direction:column;gap:10px}.calculator-head h2{font-size:18px}.calculator-inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.calculator-inputs label{font-size:8px}.calculator-inputs input,.calculator-inputs select{padding:10px 8px;font-size:10px}.calc-result strong{font-size:15px}.calc-results-head{align-items:flex-start}.calc-breakdown div{font-size:8px}.chart-foot{font-size:7px}.bottom-grid{margin:10px 0}}
+
+/* ZENTRIX brand palette — black / spectral green identity */
+:root{--bg:#050805;--panel:#0b110c;--panel2:#111b12;--line:#293b29;--text:#f0f4ec;--muted:#9ba995;--cyan:#b8f58a;--blue:#d5e8c8;--amber:#b8f58a;--red:#ff8585}
+body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#050805;color:#f0f4ec}
+.brand-mark{background:radial-gradient(circle,#8edc6730,transparent 72%);border:1px solid #b8f58a;color:#e9ffe0;box-shadow:0 0 24px #8de65b35}
+.eyebrow,.principle b,.site-footer span,.ai-mark,.chat-message b{color:#b8f58a}
+.auth-card,.panel,.chart-panel,.analyst-panel,.calculator-panel{background:linear-gradient(145deg,#111b12f2,#090e09f5);border-color:#2a3b28;box-shadow:0 16px 45px #0007}
+.terminal-toolbar{background:#0b120b;border-color:#293b29}
+.terminal-toolbar select,.chat-form textarea,.simple-calc-inputs input{background:#0a100a;border-color:#293b29;color:#edf4e9}
+.timeframes button.active{color:#d8ffbf;background:#1a2c17;border-color:#668d48}
+#chart{background:#080d08;border-color:#263b24}
+.button.primary{background:linear-gradient(135deg,#eaffd9,#9be56e);color:#0b1607;border-color:#c9f7a7}
+.button.secondary{background:#172316;border-color:#354b30;color:#d8e8d0}
+.ai-mark{background:#1b2b17;color:#d8ffbf}.chat-message.assistant{background:#121d12;border-color:#2d4028}.chat-message.user{background:#1b2d17;border-color:#49683b}
+.chat-form{background:#090f09;border-color:#33482d}.status-orb,.live-dot{background:#b8f58a;box-shadow:0 0 12px #b8f58a88}
+.pill.good{color:#c7ffab;border-color:#557b42}.pill.warn{color:#d4e6a8;border-color:#657b42}
+.simple-calc{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(280px,1.2fr);gap:16px;padding-top:18px}
+.simple-calc-inputs{display:grid;grid-template-columns:1fr;gap:12px;align-content:start}.simple-calc-inputs label{display:grid;gap:6px;color:#b6c5b0;font-size:11px}
+.simple-calc-inputs input{width:100%;padding:12px;border:1px solid #354b30;border-radius:7px;background:#080f09;color:#f0f4ec;font:14px 'DM Mono'}
+.calc-market-line{display:grid;gap:5px;padding:12px;border:1px solid #2b4027;border-radius:8px;background:#0b150b;color:#9ba995;font-size:10px}.calc-market-line b{font:600 15px 'DM Mono';color:#c8f6a6}.calc-market-line span{font-size:9px}
+.simple-calc-output{padding:18px;border:1px solid #395333;border-radius:10px;background:linear-gradient(145deg,#132212,#0a120a);display:flex;flex-direction:column;justify-content:center}
+.simple-calc-output small{font:10px 'DM Mono';letter-spacing:.14em;color:#b8d7a7}.simple-calc-output strong{font:700 clamp(38px,6vw,58px) 'DM Mono';color:#c9ff9d;margin:8px 0}.simple-calc-output p{font-size:11px;color:#b0bfa9;margin:0 0 18px}
+.simple-calc-stats{display:grid;gap:9px;border-top:1px solid #ffffff16;padding-top:12px}.simple-calc-stats span{display:flex;justify-content:space-between;gap:12px;color:#9ba995;font-size:10px}.simple-calc-stats b{color:#e7f3e0;font:11px 'DM Mono'}
+.calc-disclaimer{color:#8d9a87;font-size:9px;line-height:1.7;margin-top:13px}
+@media(max-width:700px){.simple-calc{grid-template-columns:1fr}.simple-calc-output strong{font-size:44px}}
