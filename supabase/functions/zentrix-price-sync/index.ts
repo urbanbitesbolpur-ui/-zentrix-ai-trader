@@ -153,17 +153,48 @@ Deno.serve(async (req: Request) => {
           : frames.filter(f => ["1m","5m","1h"].includes(f.timeframe));
     if (requestedTimeframe && selectedFrames.length === 0) return reply({ error: "Timeframe not supported", supported_timeframes: frames.map(f => f.timeframe) }, 400);
 
-    const { data: apiKey, error: keyError } = await admin.rpc("get_twelve_data_key");
-    if (keyError || !apiKey) return reply({ error: "Price feed not configured: key is missing" }, 503);
+    const oandaToken = String(Deno.env.get("OANDA_API_TOKEN") ?? "").trim();
+    const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
+    const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
+    const useOanda = Boolean(oandaToken) && isFxOrMetal;
+    if (symbol === "XAUUSD" && !oandaToken) {
+      return reply({
+        ok: false, error: "OANDA_API_TOKEN_MISSING", code: "OANDA_NOT_CONFIGURED",
+        provider: "OANDA", required_secret: "OANDA_API_TOKEN",
+        note: "Gold is reserved for OANDA:XAUUSD. Twelve Data candles are intentionally not substituted because that would create a broker-feed mismatch.",
+      }, 503);
+    }
+    const providerName = useOanda ? "OANDA v20" : "Twelve Data";
+    let apiKey: string | null = null;
+    let oandaAccountId: string | null = null;
+    if (useOanda) {
+      const accountResponse = await fetch(oandaBase + "/v3/accounts", {
+        headers: { Authorization: "Bearer " + oandaToken, Accept: "application/json" },
+        signal: AbortSignal.timeout(12000),
+      });
+      const accountPayload = await accountResponse.json();
+      if (!accountResponse.ok || !Array.isArray(accountPayload.accounts) || !accountPayload.accounts.length) {
+        throw new Error("OANDA account authorization failed (" + accountResponse.status + "). Check OANDA_API_TOKEN and OANDA_API_BASE_URL.");
+      }
+      oandaAccountId = String(Deno.env.get("OANDA_ACCOUNT_ID") ?? accountPayload.accounts[0]?.id ?? "").trim();
+      if (!oandaAccountId || !accountPayload.accounts.some((account: any) => String(account.id) === oandaAccountId)) {
+        throw new Error("OANDA_ACCOUNT_ID does not match an account authorized by this token.");
+      }
+    } else {
+      const { data, error } = await admin.rpc("get_twelve_data_key");
+      if (error || !data) return reply({ error: "Twelve Data price feed is not configured" }, 503);
+      apiKey = String(data);
+    }
 
     const { data: source, error: sourceError } = await admin.from("data_sources")
-      .select("id,status,last_error_at,last_error_summary,last_success_at").eq("provider", "Twelve Data").eq("data_category", "price").single();
-    if (sourceError || !source) throw new Error("Twelve Data source record not found");
+      .select("id,status,last_error_at,last_error_summary,last_success_at")
+      .eq("provider", providerName).eq("data_category", "price").single();
+    if (sourceError || !source) throw new Error(providerName + " source record not found");
 
     // Shared cooldown protects the provider allowance across tabs and devices.
     const nowMs = Date.now();
     const lastErrorMs = source.last_error_at ? Date.parse(source.last_error_at) : 0;
-    const recentRateLimit = /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
+    const recentRateLimit = !useOanda && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
     if (recentRateLimit && Number.isFinite(lastErrorMs) && nowMs - lastErrorMs < 180_000) {
       const retryAfter = Math.max(1, Math.ceil((180_000 - (nowMs - lastErrorMs)) / 1000));
       return reply({ ok: false, error: "Twelve Data rate limit cooldown", retry_after_seconds: retryAfter, note: "No provider request was sent. Existing candles are unchanged." }, 429);
@@ -173,7 +204,7 @@ Deno.serve(async (req: Request) => {
     const cacheChecks = await Promise.all(selectedFrames.map(async (frame) => {
       const { data: latestStored, error: latestError } = await admin.from("market_data")
         .select("observed_at,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", frame.timeframe)
+        .eq("source_id", source.id).eq("instrument_symbol", symbol).eq("timeframe", frame.timeframe)
         .order("observed_at", { ascending: false }).limit(1).maybeSingle();
       if (latestError) throw new Error("Could not validate cached " + frame.timeframe + " candle: " + latestError.message);
       const candleAge = latestStored?.observed_at ? nowMs - Date.parse(latestStored.observed_at) : Infinity;
@@ -197,34 +228,69 @@ Deno.serve(async (req: Request) => {
     const creditDeadline = Date.now() + (isCron ? 10_000 : 65_000);
     try {
       const settled = await Promise.allSettled(selectedFrames.map(async (f) => {
-        const q = new URLSearchParams({
-          symbol: providerSymbol, interval: f.interval, outputsize: String(f.size + 1), timezone: "UTC", apikey: String(apiKey),
-        });
-        await reserveCredit(admin, creditDeadline);
-        const res = await fetch(`https://api.twelvedata.com/time_series?${q}`, { signal: AbortSignal.timeout(12000) });
-        const payload = await res.json();
-        if (!res.ok || payload.status === "error" || !Array.isArray(payload.values)) {
-          throw new Error(`Provider error (${f.timeframe}): ${String(payload.message ?? res.status).slice(0, 200)}`);
+        let normalized: Array<{ openTime: number; closeTime: number; o: number; h: number; l: number; c: number; volume?: number; timezone?: string }> = [];
+        if (useOanda) {
+          const instrument = symbol.slice(0, 3) + "_" + symbol.slice(3);
+          const granularity: Record<string, string> = { "1m": "M1", "5m": "M5", "15m": "M15", "30m": "M30", "1h": "H1", "4h": "H4", "1d": "D" };
+          const q = new URLSearchParams({
+            granularity: granularity[f.timeframe], count: String(f.size + 1), price: "M", smooth: "false",
+            dailyAlignment: "17", alignmentTimezone: "America/New_York",
+          });
+          const endpoint = oandaBase + "/v3/accounts/" + encodeURIComponent(String(oandaAccountId)) +
+            "/instruments/" + encodeURIComponent(instrument) + "/candles?" + q;
+          const res = await fetch(endpoint, {
+            headers: { Authorization: "Bearer " + oandaToken, Accept: "application/json" },
+            signal: AbortSignal.timeout(12000),
+          });
+          const payload = await res.json();
+          if (!res.ok || !Array.isArray(payload.candles)) {
+            throw new Error("OANDA " + instrument + " " + f.timeframe + " error (" + res.status + "): " + String(payload.errorMessage ?? "No candle array").slice(0, 180));
+          }
+          normalized = payload.candles.filter((candle: any) => candle.complete === true && candle.mid).map((candle: any) => {
+            const openTime = Date.parse(candle.time);
+            const closeTime = openTime + f.ms;
+            const o = Number(candle.mid.o), h = Number(candle.mid.h), l = Number(candle.mid.l), c = Number(candle.mid.c);
+            if (![openTime, closeTime, o, h, l, c].every(Number.isFinite) || h < Math.max(o, c, l) || l > Math.min(o, c, h)) return null;
+            return { openTime, closeTime, o, h, l, c, volume: Number(candle.volume) || 0, timezone: "UTC · OANDA daily alignment 17:00 America/New_York" };
+          }).filter((row: any) => row && row.closeTime <= Date.now());
+        } else {
+          const q = new URLSearchParams({
+            symbol: providerSymbol, interval: f.interval, outputsize: String(f.size + 1), timezone: "UTC", apikey: String(apiKey),
+          });
+          await reserveCredit(admin, creditDeadline);
+          const res = await fetch(`https://api.twelvedata.com/time_series?${q}`, { signal: AbortSignal.timeout(12000) });
+          const payload = await res.json();
+          if (!res.ok || payload.status === "error" || !Array.isArray(payload.values)) {
+            throw new Error(`Provider error (${f.timeframe}): ${String(payload.message ?? res.status).slice(0, 200)}`);
+          }
+          const now = Date.now();
+          const exchangeTimezone = String(payload.meta?.exchange_timezone ?? payload.meta?.timezone ?? "");
+          const isUsEtfProxy = ["QQQ", "SPY", "DIA"].includes(symbol);
+          normalized = payload.values.map((v: Record<string, string>) => {
+            const openTime = f.timeframe === "1d" && isUsEtfProxy
+              ? (exchangeTimezone ? localDateTimeToUtc(v.datetime, exchangeTimezone) : NaN)
+              : Date.parse(v.datetime.replace(" ", "T") + "Z");
+            const closeTime = f.timeframe === "1d" && isUsEtfProxy
+              ? (exchangeTimezone ? localDateTimeToUtc(nextLocalCalendarDay(v.datetime), exchangeTimezone) : NaN)
+              : openTime + f.ms;
+            const o = Number(v.open), h = Number(v.high), l = Number(v.low), c = Number(v.close);
+            const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h);
+            return { ok, closeTime, openTime, o, h, l, c, timezone: exchangeTimezone || "UTC" };
+          }).filter((row: any) => row.ok && row.closeTime <= now);
         }
-        const now = Date.now();
-        const exchangeTimezone = String(payload.meta?.exchange_timezone ?? payload.meta?.timezone ?? "");
-        const isUsEtfProxy = ["QQQ", "SPY", "DIA"].includes(symbol);
-        const rows = payload.values.map((v: Record<string, string>) => {
-          const openTime = f.timeframe === "1d" && isUsEtfProxy
-            ? (exchangeTimezone ? localDateTimeToUtc(v.datetime, exchangeTimezone) : NaN)
-            : Date.parse(v.datetime.replace(" ", "T") + "Z");
-          const closeTime = f.timeframe === "1d" && isUsEtfProxy
-            ? (exchangeTimezone ? localDateTimeToUtc(nextLocalCalendarDay(v.datetime), exchangeTimezone) : NaN)
-            : openTime + f.ms;
-          const o = Number(v.open), h = Number(v.high), l = Number(v.low), c = Number(v.close);
-          const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h);
-          return { ok, closeTime, openTime, o, h, l, c };
-        }).filter((r: any) => r.ok && r.closeTime <= now).map((r: any) => ({
+        const rows = normalized.map((row) => ({
           instrument_symbol: symbol, source_id: source.id, timeframe: f.timeframe,
-          observed_at: new Date(r.closeTime).toISOString(), received_at: new Date().toISOString(),
-          open_price: r.o, high_price: r.h, low_price: r.l, close_price: r.c, last_price: r.c,
+          observed_at: new Date(row.closeTime).toISOString(), received_at: new Date().toISOString(),
+          open_price: row.o, high_price: row.h, low_price: row.l, close_price: row.c, last_price: row.c,
+          tick_volume: row.volume ?? null,
           is_delayed: false, quality_status: "valid",
-          raw_metadata: { provider_symbol: providerSymbol, provider_timezone: exchangeTimezone || "UTC", candle_open: new Date(r.openTime).toISOString(), closed_candle: true },
+          raw_metadata: {
+            provider_name: useOanda ? "OANDA" : "Twelve Data",
+            provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
+            provider_timezone: row.timezone || "UTC",
+            candle_open: new Date(row.openTime).toISOString(), closed_candle: true,
+            ...(useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : {}),
+          },
         }));
         const { error } = await admin.from("market_data")
           .upsert(rows, { onConflict: "source_id,instrument_symbol,timeframe,observed_at" });
@@ -258,7 +324,7 @@ Deno.serve(async (req: Request) => {
               close_price: group[group.length - 1].close_price,
               last_price: group[group.length - 1].close_price,
               is_delayed: false, quality_status: "valid",
-              raw_metadata: { provider_symbol: providerSymbol, derived_from: "Twelve Data 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
+              raw_metadata: { provider_name: useOanda ? "OANDA" : "Twelve Data", provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol, derived_from: providerName + " 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
             }];
           });
         };
@@ -280,10 +346,10 @@ Deno.serve(async (req: Request) => {
     }
 
     await admin.from("data_sources").update({
-      status: "connected", access_mode: "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
+      status: "connected", access_mode: useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
-    return reply({ ok: true, provider: "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: "Reference prices, not your broker's bid, ask or spread." });
+    return reply({ ok: true, provider: useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
   } catch (error) {
     if (error instanceof CreditLimit) {
       const daily = error.retryAfter < 0;
