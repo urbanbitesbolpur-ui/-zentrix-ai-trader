@@ -296,7 +296,16 @@ function pivots(bars: Bar[], left = 2, right = 2) {
   return { highs, lows };
 }
 
-function structure(bars: Bar[], timeframe: string) {
+type StructureResult = {
+  direction: string; priorTrend: string; rangeHigh: number; rangeLow: number; midpoint: number;
+  premiumDiscount: string; sweepLow: boolean; sweepHigh: boolean; bullishMss: boolean; bearishMss: boolean;
+  bullishBos: boolean; bearishBos: boolean; bullishFvg: boolean; bearishFvg: boolean;
+  orderBlock: { low: number; high: number } | null;
+  fvg: { low: number; high: number; direction: string; status: string } | null;
+  drawings: Array<Record<string, unknown>>; lastClose: number; lastObservedAt: number;
+};
+
+function structure(bars: Bar[], timeframe: string): StructureResult {
   const p = pivots(bars, timeframe === "1m" ? 3 : 2, timeframe === "1m" ? 3 : 2);
   const last = bars[bars.length - 1];
   const highIdx = p.highs.slice(-2), lowIdx = p.lows.slice(-2);
