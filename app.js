@@ -471,7 +471,7 @@ async function runAnalysis(prompt){
     busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);
   }
 }
-$("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;$("prompt").value="";runAnalysis(p);});
+$("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;activeRecognition?.stop();$("prompt").value="";runAnalysis(p);});
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
 
 const calcDefaults={
@@ -538,6 +538,7 @@ $("mic")?.addEventListener("click",()=>{
   $("mic").classList.add("listening");$("mic").textContent="Listening…";setAnalysisStage("Listening for your question…",true);
   recognition.onresult=event=>{
     const transcript=String(event.results?.[0]?.[0]?.transcript||"").trim();
+    if(busy){addMessage("assistant","VOICE","The analyst is already working. Please send your voice question again when it is ready.");return;}
     if(!transcript){addMessage("assistant","VOICE","I did not catch that. Please try again.");return;}
     $("prompt").value=transcript;voiceReplyPending=true;$("chat-form").requestSubmit();
   };
