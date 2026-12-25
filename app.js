@@ -76,12 +76,49 @@ function buildConversationChartContext(symbol){
   grade:latestAnalysis.grade||a.grade||null,score:latestAnalysis.score??a.score??null,data_quality:latestAnalysis.data_quality||null,
   timeframes:compactFrames,confirmations:a.confirmations||{},checks:Array.isArray(latestAnalysis.checks)?latestAnalysis.checks.slice(0,20):[]};
 }
-async function askOpenRouter(prompt,symbol=selectedSymbol()){
- const model=selectedOpenRouterModel();
- const chart_context=buildConversationChartContext(symbol);
- const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model,chart_context}});
- if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}if(/\b402\b|insufficient credits|exceed your available credits/i.test(String(detail)))detail="The AI provider refused the request because the OpenRouter account has too few credits (or the request is too large for the remaining balance). Add credits in OpenRouter and retry. Provider message: "+detail;throw new Error(detail);}
- const answer=String(data?.analyst_response||"").trim();if(!answer)throw new Error("OpenRouter returned an empty response.");return answer;
+async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
+ const model=selectedOpenRouterModel(),chart_context=buildConversationChartContext(symbol);
+ const {data:{session}}=await supabase.auth.getSession();
+ if(!session?.access_token)throw new Error("Your session expired. Please sign in again.");
+ const response=await fetch(SUPABASE_URL+"/functions/v1/zentrix-analyze",{
+  method:"POST",
+  headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+session.access_token},
+  body:JSON.stringify({symbol,prompt,mode:"conversation_stream",ai_provider:"openrouter",model,chart_context})
+ });
+ if(!response.ok){
+  let detail="OpenRouter request failed.";
+  try{const body=await response.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}
+  if(/\b402\b|insufficient credits|exceed your available credits/i.test(String(detail)))detail="The OpenRouter account has insufficient credits for this request. Add credits and retry. Provider message: "+detail;
+  throw new Error(detail);
+ }
+ if(!response.body)throw new Error("The AI provider did not return a response stream.");
+ const reader=response.body.getReader(),decoder=new TextDecoder();
+ let buffer="",answer="",finished=false;
+ const consume=block=>{
+  for(const line of block.split(/\r?\n/)){
+   if(!line.startsWith("data:"))continue;
+   const payload=line.slice(5).trim();
+   if(!payload)continue;
+   if(payload==="[DONE]"){finished=true;continue;}
+   let packet;try{packet=JSON.parse(payload);}catch(_){continue;}
+   const delta=packet?.choices?.[0]?.delta?.content;
+   const piece=typeof delta==="string"?delta:Array.isArray(delta)?delta.map(part=>part?.text||"").join(""):"";
+   if(piece){answer+=piece;if(typeof onChunk==="function")onChunk(answer,piece);}
+   if(packet?.error)throw new Error(packet.error.message||"The AI provider returned an error.");
+  }
+ };
+ while(!finished){
+  const {value,done}=await reader.read();
+  if(done)break;
+  buffer+=decoder.decode(value,{stream:true});
+  let boundary;
+  while((boundary=buffer.indexOf("\n\n"))>=0){const block=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);consume(block);if(finished)break;}
+ }
+ buffer+=decoder.decode();
+ if(buffer.trim()&&!finished)consume(buffer);
+ const finalAnswer=answer.trim();
+ if(!finalAnswer)throw new Error("The selected AI model returned an empty response.");
+ return finalAnswer;
 }
 function addMessage(role,title,text){
  document.querySelector(".welcome-state")?.remove();
@@ -883,7 +920,9 @@ async function runAnalysis(prompt){
         return role+": "+(node.querySelector(".message-body")?.textContent||"").trim();
       }).filter(line=>line.length>6&&!/could not respond|request failed safely|couldn.t reply just now|Preparing a response/i.test(line)).join("\n");
       const conversationPrompt="You are ZENTRIX, a clear and careful AI assistant inside a private trading workspace. Answer the user's exact question naturally and directly. Use the conversation context below. Do not invent live prices, market data, news, broker information or trading signals. If the user asks for current market analysis, tell them to request Analyse so the verified market-data engine can run. Never claim to place trades or monitor continuously.\n\nRECENT CONVERSATION:\n"+recent+"\n\nUSER QUESTION:\n"+effectivePrompt;
-      const answer=await askOpenRouter(conversationPrompt,symbol);
+      const answer=await askOpenRouter(conversationPrompt,symbol,partial=>{
+        const body=wait.querySelector(".message-body");body.textContent=partial;$("chat-log").scrollTop=$("chat-log").scrollHeight;
+      });
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
@@ -931,7 +970,9 @@ async function runAnalysis(prompt){
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
       const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(data);
-      aiText=await askOpenRouter(fullAnalysisPrompt,symbol);
+      aiText=await askOpenRouter(fullAnalysisPrompt,symbol,partial=>{
+        const body=wait.querySelector(".message-body");body.textContent=partial;$("chat-log").scrollTop=$("chat-log").scrollHeight;
+      });
       data.ai_status="available";
     }catch(providerError){
       data.ai_status="openrouter_unavailable";
