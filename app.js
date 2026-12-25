@@ -322,7 +322,8 @@ function isMarketAnalysisPrompt(prompt){
     || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt)
     || /\b(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short|buy|sell)\b/i.test(prompt)
     || /\b(?:where|what|which)\s+(?:is\s+)?(?:the\s+)?(?:long|short)\s+(?:entry|entry\s+point|setup)\b/i.test(prompt)
-    || /\b(?:at\s+)?what\s+point\s+(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short)\b/i.test(prompt)
+    || /\b(?:at\s+)?(?:what\s+)?point\b.{0,30}\b(?:should\s+i\s+)?(?:i\s+)?(?:go|enter|take)\b.{0,12}\b(?:for\s+)?(?:long|short)\b/i.test(prompt)
+    || /\bshould\s+i\b.{0,20}\b(?:go|enter|take)\b.{0,12}\b(?:for\s+)?(?:long|short)\b/i.test(prompt)
     || /\b(?:long|short)\s+(?:now|entry|setup|position)\b/i.test(prompt);
 }
 function isLiveChartQuestion(prompt){
