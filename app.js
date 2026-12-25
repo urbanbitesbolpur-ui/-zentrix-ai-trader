@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
-let userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
+let aiOverlaySelection=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
@@ -206,12 +206,12 @@ function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null)
 }
 async function animateAIDrawings(prompt=""){
  const p=String(prompt||"").toLowerCase();
- const wantsLiquidity=/\\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\\b/.test(p);
- const wantsRange=/\\b(equilibrium|\\beq\\b|premium|discount|dealing range)\\b/.test(p);
- const wantsFvg=/\\b(fvg|fair value gap|imbalance)\\b/.test(p);
- const wantsOB=/\\b(order block|\\bob\\b)\\b/.test(p);
- const wantsStructure=/\\b(bos|choch|ch\\s*o\\s*ch|mss|market structure shift|break of structure)\\b/.test(p);
- const explicitDraw=/\\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\\b/.test(p);
+ const wantsLiquidity=/\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\b/.test(p);
+ const wantsRange=/\b(equilibrium|\beq\b|premium|discount|dealing range)\b/.test(p);
+ const wantsFvg=/\b(fvg|fair value gap|imbalance)\b/.test(p);
+ const wantsOB=/\b(order block|\bob\b)\b/.test(p);
+ const wantsStructure=/\b(bos|choch|ch\s*o\s*ch|mss|market structure shift|break of structure)\b/.test(p);
+ const explicitDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/.test(p);
  if(!explicitDraw)return;
  const run=++aiCursorRun;if(!chart||!candleSeries||!chartHasData)return;
  const items=currentTimeframeDrawings().filter(d=>
@@ -440,8 +440,8 @@ function drawChartOverlays(){
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const raw=overlaysEnabled?currentTimeframeDrawings():[];let items=raw;
- if(overlayFilter==="all"){
+ const raw=overlaysEnabled?currentTimeframeDrawings():[];let items=aiOverlaySelection.length?raw.filter(d=>aiOverlaySelection.includes(d.type)):raw;
+ if(overlayFilter==="all"&&!aiOverlaySelection.length){
   items=activeTf==="1m"
    ?raw.filter(d=>d.type==="liquidity"||(d.type==="range"&&d.label==="Equilibrium 50%"))
    :raw.filter(d=>d.type==="liquidity"||(d.type==="range"&&d.label==="Equilibrium 50%")||((d.type==="fvg"||d.type==="order_block")&&d.status!=="invalidated")||(d.type==="event"&&d.status==="confirmed"));
@@ -614,9 +614,9 @@ async function runAnalysis(prompt){
   const chartActionFollowup=isChartActionFollowup(prompt,priorMessages,symbol);
   const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
   const analysisRequestPrompt=chartActionFollowup?"Continue the previous chart analysis for "+symbol+". Reassess the current evidence and respond to this follow-up without adding unrelated chart annotations. User request: "+prompt:effectivePrompt;
- const wantsExplicitSMC=/\\b(ict|smc|smart money|inner circle trader)\\b/i.test(effectivePrompt);
- const methodology=/\\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\\b/i.test(effectivePrompt);
- const wantsChartDraw=/\\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\\b/i.test(effectivePrompt);
+ const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader)\b/i.test(effectivePrompt);
+ const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\b/i.test(effectivePrompt);
+ const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt);
  const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
   addMessage("user","YOU",prompt);
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
@@ -668,6 +668,14 @@ async function runAnalysis(prompt){
     if(marketMode){
       latestAnalysis={...data,stale:false};
       overlaysEnabled=wantsChartDraw;
+      aiOverlaySelection=[];
+      if(wantsChartDraw){
+        if(/\\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\\b/i.test(effectivePrompt))aiOverlaySelection.push("liquidity");
+        if(/\\b(equilibrium|\\beq\\b|premium|discount|dealing range)\\b/i.test(effectivePrompt))aiOverlaySelection.push("range","premium_zone","discount_zone");
+        if(/\\b(fvg|fair value gap|imbalance)\\b/i.test(effectivePrompt))aiOverlaySelection.push("fvg");
+        if(/\\b(order block|\\bob\\b)\\b/i.test(effectivePrompt))aiOverlaySelection.push("order_block");
+        if(/\\b(bos|choch|mss|market structure shift|break of structure)\\b/i.test(effectivePrompt))aiOverlaySelection.push("event");
+      }
       overlayFilter="all";
       drawChartOverlays();
       // The AI cursor is an operator: it moves only when the user explicitly asks for chart markings.
