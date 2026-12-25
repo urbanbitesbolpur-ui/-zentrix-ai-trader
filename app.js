@@ -58,23 +58,25 @@ function syncAIModelIdentity(){const label=$("model-identity");if(label){label.t
 async function askPuter(prompt){
  if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
  const model=selectedAIModel();
- let response;
- try{response=await window.puter.ai.chat(prompt,{model,normalize:true});}
- catch(firstError){
-  // Some Puter model adapters do not implement normalize; retry once without that option.
-  response=await window.puter.ai.chat(prompt,{model});
+ const extract=value=>{
+  if(typeof value==="string")return value.trim();
+  if(Array.isArray(value))return value.map(part=>typeof part==="string"?part:(part?.text||part?.content||"")).filter(Boolean).join("\n").trim();
+  if(value&&typeof value==="object")return extract(value.text??value.content??"");
+  return "";
+ };
+ let lastDetail="No readable text was returned.";
+ for(const options of [{model,normalize:true},{model}]){
+  try{
+   const response=await window.puter.ai.chat(prompt,options);
+   const answer=extract(response?.message?.content)||extract(response?.content)||extract(response?.output_text)||extract(response?.text)||extract(response?.message?.text)||extract(response?.choices?.[0]?.message?.content);
+   if(answer)return answer;
+   lastDetail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"The provider returned an empty response.";
+  }catch(error){
+   lastDetail=error?.message||String(error);
+   if(/429|rate.?limit|quota|credit|unauthori[sz]ed|authentication/i.test(lastDetail))break;
+  }
  }
- const content=response?.message?.content;
- let answer="";
- if(typeof content==="string")answer=content.trim();
- else if(Array.isArray(content))answer=content.map(part=>typeof part==="string"?part:(part?.text||part?.content||"")).filter(Boolean).join("\n").trim();
- else if(typeof response?.text==="string")answer=response.text.trim();
- else if(typeof response?.message?.text==="string")answer=response.message.text.trim();
- if(!answer){
-  const detail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"No text content was present in the Puter response.";
-  throw new Error(selectedAIModelName()+" returned no readable text. "+detail);
- }
- return answer;
+ throw new Error(selectedAIModelName()+" returned no readable text. "+lastDetail);
 }
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
