@@ -111,8 +111,8 @@ async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
   const {value,done}=await reader.read();
   if(done)break;
   buffer+=decoder.decode(value,{stream:true});
-  let boundary;
-  while((boundary=buffer.indexOf("\n\n"))>=0){const block=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);consume(block);if(finished)break;}
+  let separator;
+  while((separator=/\r?\n\r?\n/.exec(buffer))){const block=buffer.slice(0,separator.index);buffer=buffer.slice(separator.index+separator[0].length);consume(block);if(finished)break;}
  }
  buffer+=decoder.decode();
  if(buffer.trim()&&!finished)consume(buffer);
