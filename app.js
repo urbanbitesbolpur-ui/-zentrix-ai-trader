@@ -904,10 +904,13 @@ function renderMarketEvidence(d){
   if(frame?.rangeHigh!==undefined&&frame?.rangeLow!==undefined)line+="; recent range "+frame.rangeLow+"–"+frame.rangeHigh;
   if(tech?.ema){line+="; EMA20/50 "+(tech.ema.ema20??"—")+"/"+(tech.ema.ema50??"—");}
   if(tech?.momentum?.rsi14!==null&&tech?.momentum?.rsi14!==undefined)line+="; RSI14 "+tech.momentum.rsi14;
+  if(tech?.momentum?.rsi14_divergence?.status&&tech.momentum.rsi14_divergence.status!=="no_confirmed_divergence")line+="; "+tech.momentum.rsi14_divergence.status;
   if(tech?.momentum?.macd)line+="; MACD histogram "+tech.momentum.macd.histogram;
   if(tech?.volatility?.atr14!==null&&tech?.volatility?.atr14!==undefined)line+="; ATR14 "+tech.volatility.atr14;
   if(tech?.volatility?.adx14!==null&&tech?.volatility?.adx14!==undefined)line+="; ADX14 "+tech.volatility.adx14;
+  if(tech?.volatility?.bollinger20_2)line+="; Bollinger range "+tech.volatility.bollinger20_2.lower+"–"+tech.volatility.bollinger20_2.upper;
   if(tech?.breakout_reference?.status)line+="; Donchian "+tech.breakout_reference.status;
+  if(tech?.fibonacci_retracement)line+="; rolling Fib 50% "+(tech.fibonacci_retracement.retracement_after_up_move?.["0.5"]??"—");
   if(frame?.bullishMss)line+="; bullish MSS";
   if(frame?.bearishMss)line+="; bearish MSS";
   if(frame?.sweepLow)line+="; low sweep";
