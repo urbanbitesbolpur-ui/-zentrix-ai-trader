@@ -414,7 +414,17 @@ function calculatePosition(){
  $("calc-risk-actual").textContent="$"+fmt(actual,2);$("calc-pip-value").textContent="$"+fmt(pipValue,4);
  $("calc-lot-detail").textContent=rounded>=spec.min?"Risk capped at "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" units/contracts":"Calculated size is below the assumed broker minimum of "+spec.min+" lot.";
 }
-["balance","risk","stop-distance"].forEach(id=>$("calc-"+id)?.addEventListener("input",calculatePosition));
+const calcProfileKey="zentrix_calc_profile_v1";
+try{
+ const saved=JSON.parse(localStorage.getItem(calcProfileKey)||"{}");
+ if(Number.isFinite(Number(saved.balance))&&Number(saved.balance)>0)$("calc-balance").value=String(saved.balance);
+ if(Number.isFinite(Number(saved.risk))&&Number(saved.risk)>0&&Number(saved.risk)<=5)$("calc-risk").value=String(saved.risk);
+}catch(_){}
+function saveCalcProfile(){
+ try{localStorage.setItem(calcProfileKey,JSON.stringify({balance:calcNum("balance"),risk:calcNum("risk")}));}catch(_){}
+}
+["balance","risk"].forEach(id=>$("calc-"+id)?.addEventListener("input",()=>{saveCalcProfile();calculatePosition();}));
+$("calc-stop-distance")?.addEventListener("input",calculatePosition);
 $("symbol").addEventListener("change",calculatePosition);
 calculatePosition();
 
