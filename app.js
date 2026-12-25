@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false;
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
@@ -25,6 +25,8 @@ function initChart(){
   const host=$("chart");if(!host||host.clientWidth<10)return;
   chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#080d08"},textColor:"#a8b79f",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#172617"},horzLines:{color:"#172617"}},rightPriceScale:{borderColor:"#33452d",autoScale:true},timeScale:{borderColor:"#33452d",timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
   candleSeries=chart.addCandlestickSeries({upColor:"#b8f58a",downColor:"#ff8585",borderUpColor:"#b8f58a",borderDownColor:"#ff8585",wickUpColor:"#b8f58a",wickDownColor:"#ff8585"});
+  overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");
+  chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
   if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});chartResizeObserver.observe(host);}
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});
 }
@@ -48,6 +50,7 @@ async function loadChart(){
   if(!rows.length){candleSeries.setData([]);chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
   const series=rows.map(r=>({time:Math.floor(new Date(r.observed_at).getTime()/1000),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)}));
   candleSeries.setData(series);
+  drawChartOverlays();
   if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
   chartHasData=true;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;
   const last=rows[rows.length-1],received=last.received_at?new Date(last.received_at):null;
@@ -104,12 +107,12 @@ async function loadFeedStatus(){
   const source=price.find(p=>p.provider==="Twelve Data");
   const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
   const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
-  const ready=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
-  if(!chartHasData){$("feed-pill").textContent=ready?"RECENT SYNC":source?.status==="connected"?"LAST SYNC AGED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":source?.status==="connected"?"warn":"bad");}
-  if(!ready){
-    const last=Number.isFinite(successAt)?new Date(successAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-    $("feed-detail").textContent=source?.status==="connected"?"Provider record says connected, but its last successful sync was "+last+". Treat stored candles as historical until fresh timestamps arrive.":"Twelve Data is not confirmed connected. No synthetic prices will be shown.";
-  }
+  const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
+  priceSourceTrusted=Boolean(recent&&source?.terms_verified===true);
+  const ready=recent&&source?.terms_verified===true;
+  if(!chartHasData){$("feed-pill").textContent=ready?"RECENT · TERMS OK":recent?"TERMS NOT VERIFIED":source?.status==="connected"?"LAST SYNC AGED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":recent?"warn":"bad");}
+  if(!ready){$("feed-detail").textContent=recent?"Recent reference candles are available, but provider terms are not approved for external app display. No trade candidate will be authorized from this source.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
+  drawChartOverlays();
 }
 $("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
@@ -126,6 +129,47 @@ document.addEventListener("visibilitychange",()=>{
   }
 });
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
+
+function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
+function drawChartOverlays(){
+ if(!overlayCanvas||!overlayCtx||!chart||!candleSeries)return;
+ const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
+ overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
+ const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+ const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="Chart drawings hidden";return;}
+ const items=currentTimeframeDrawings(),ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
+ if(!items.length){if(status)status.textContent=latestAnalysis?"No confirmed marks on "+activeTf:"Run an analysis to generate drawings";return;}
+ const xTime=t=>{const x=ts.timeToCoordinate(t);if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
+ const col=d=>d.direction==="buy"?"#b8f58a":d.direction==="sell"?"#ff9292":"#d4e4ca";
+ const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+8,xx=Math.max(2,Math.min(pw-tw,x)),yy=Math.max(12,Math.min(h-4,y));c.fillStyle="#050805dd";c.fillRect(xx,yy-11,tw,15);c.fillStyle=color;c.fillText(s,xx+4,yy);};
+ c.save();c.lineWidth=1;
+ for(const d of items){
+  const t=d.type,cl=col(d),dir=d.direction;
+  if(overlayFilter==="fvg"&&t!=="fvg"||overlayFilter==="order_block"&&t!=="order_block"||overlayFilter==="bullish_order_block"&&!(t==="order_block"&&dir==="buy")||overlayFilter==="bearish_order_block"&&!(t==="order_block"&&dir==="sell")||overlayFilter==="liquidity"&&t!=="liquidity"||overlayFilter==="events"&&t!=="event"||overlayFilter==="not_order_block"&&t==="order_block"||overlayFilter==="not_fvg"&&t==="fvg"||overlayFilter==="not_liquidity"&&t==="liquidity")continue;
+  if(t==="fvg"||t==="order_block"){
+   const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null)continue;
+   const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1));
+   c.fillStyle=dir==="buy"?"#b8f58a20":"#ff929220";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag((d.label||t)+" · "+(d.status||"active"),left+3,top+12,cl);
+  }else if(t==="liquidity"||t==="range"){
+   const y=candleSeries.priceToCoordinate(Number(d.price));if(y===null)continue;const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.65:.9;c.setLineDash(t==="liquidity"?[2,4]:[7,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;tag((d.label||t)+" · "+Number(d.price).toLocaleString("en-US",{maximumFractionDigits:3}),Math.max(2,(x||0)+3),y-3,cl);
+  }else if(t==="event"){
+   const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;c.fillStyle=cl;c.beginPath();c.moveTo(x,y);c.lineTo(x-5,y+(dir==="buy"?9:-9));c.lineTo(x+5,y+(dir==="buy"?9:-9));c.closePath();c.fill();tag(d.label||d.event||"EVENT",x+7,y+(dir==="buy"?-4:14),cl);
+  }
+ }
+ c.restore();if(status)status.textContent="ICT / SMC · "+activeTf+" · "+items.length+" marks · "+(priceSourceTrusted?"terms verified":"reference only · not trade-approved");
+}
+function overlayFollowup(prompt){
+ const p=String(prompt||"").toLowerCase(),show=/\\b(show|draw|mark|display)\\b/.test(p),why=/\\b(why|explain|what does|what is the reason)\\b/.test(p),hide=/\\b(hide|remove|clear|turn off)\\b/.test(p);
+ const ob=/\\b(order block|ob)\\b/.test(p),fvg=/\\b(fvg|fair value gap)\\b/.test(p),liq=/\\b(liquidity|swing high|swing low)\\b/.test(p),ev=/\\b(bos|choch|mss|sweep|structure)\\b/.test(p),bear=/\\b(bearish|sell)\\b/.test(p),bull=/\\b(bullish|buy)\\b/.test(p);
+ if(!(show||why||hide)||!(ob||fvg||liq||ev||/\\ball\\b/.test(p)))return false;
+ if(hide){overlayFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;}
+ overlaysEnabled=true;overlayFilter=/\\ball\\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":"events";drawChartOverlays();
+ const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":d.type===overlayFilter);
+ if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\\n\\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
+ else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
+ return true;
+}
+
 function formatAnalystResponse(raw,symbol,prompt=""){
   let value=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"").replace(/\*\*/g,"").replace(/[*_\`#]/g,"").trim();
   const isPosition=/(already|just|have|has|got).{0,35}(executed|placed|opened|entered)|\b(position|running trade|in a trade|my trade)\b/i.test(prompt);
@@ -212,7 +256,8 @@ async function getChartAccessAnswer(symbol){
   const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
   const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
   const maxAge={"1m":120000,"5m":600000,"15m":1800000,"30m":3600000,"1h":7200000,"4h":28800000,"1d":172800000}[activeTf]||120000;
-  const fresh=!candleError&&source?.status==="connected"&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
+  const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
+  const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
   const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
   if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic Twelve Data snapshots, not tick-by-tick streaming.";
   const reason=String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
@@ -226,7 +271,8 @@ function isFeedProbePrompt(prompt){
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
-  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking verified market data for this analysis.":feedProbeQuestion?"I’m checking the separate BiQuote feed.":"");
+  if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
+  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking the latest market data and structure.":feedProbeQuestion?"I’m checking the separate BiQuote feed.":"");
   try{
     if(chartAccessQuestion){wait.querySelector("p").textContent=await getChartAccessAnswer(symbol);return;}
     if(feedProbeQuestion){
@@ -252,9 +298,11 @@ async function runAnalysis(prompt){
       return;
     }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
+    if(marketMode){latestAnalysis=data;drawChartOverlays();}
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     wait.querySelector("p").textContent=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
+    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector("p").textContent+="\n\nAI explanation service: "+(data.ai_status==="not_configured"?"not configured; deterministic chart analysis is shown.":"temporarily unavailable; deterministic chart analysis is shown.");
   }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
   finally{busy=false;$("send-analysis").disabled=false;}
 }
