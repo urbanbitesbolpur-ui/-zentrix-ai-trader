@@ -55,3 +55,57 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),rad
 @keyframes zentrixGlow{50%{box-shadow:0 0 30px #8de65b55}}
 
 .overlay-toggle{font-size:8px;padding:7px 9px;white-space:nowrap}.chart-foot{gap:8px;flex-wrap:wrap}.chart-overlay-status{color:var(--cyan)}.chart-drawing-layer{position:absolute;inset:0;pointer-events:none}
+
+/* ZENTRIX clean chart terminal refresh */
+:root{--bg:#070b10;--panel:#0d141d;--panel2:#111b26;--line:#202d3b;--text:#e7edf4;--muted:#8998a9;--cyan:#a7d7b2;--amber:#e6bd7b}
+body{background:#070b10}
+.app-shell{max-width:1680px;padding:0 22px}
+.workspace-head{padding:20px 0 12px;align-items:center}
+.workspace-head h1{font-size:22px;letter-spacing:-.035em}
+.workspace-head .eyebrow{margin-bottom:6px}
+.feed-state{padding:0;color:#a7d7b2;font-size:9px}
+.live-dot{background:#a7d7b2;box-shadow:0 0 8px #a7d7b255}
+.terminal-toolbar{gap:14px;padding:10px 12px;margin-bottom:10px;background:#0c131b;border:1px solid #202d3b;border-radius:9px;box-shadow:none}
+.terminal-toolbar label{font-size:9px;gap:9px}
+.terminal-toolbar select{min-width:150px;background:#111b26;border-color:#263545;border-radius:6px;padding:9px 11px}
+.timeframes{margin-left:auto;gap:2px}
+.timeframes button{padding:8px 10px;border-radius:5px;font-size:10px;color:#8290a0}
+.timeframes button.active{background:#1b2a25;border-color:#385447;color:#c4e5cc}
+.button{border-radius:6px;box-shadow:none!important}
+.button.secondary{background:#111b25;border-color:#293747;color:#cbd5df}
+.main-grid{grid-template-columns:minmax(0,1.85fr) minmax(310px,.78fr);gap:10px;align-items:start}
+.panel,.chart-panel,.analyst-panel{border-radius:9px;box-shadow:none}
+.chart-panel{padding:14px 14px 9px;background:#0b121a;border-color:#202d3b}
+.chart-title{padding:0 2px 12px;gap:12px;min-height:46px}
+.chart-title>div>span{font:700 15px Manrope;letter-spacing:.025em}
+.chart-title small{font:9px 'DM Mono';color:#7f8da0}
+.chart-price{font:500 18px 'DM Mono';color:#dce8e0;margin-left:auto}
+#chart{height:clamp(440px,64vh,680px);min-height:440px;background:#080d12;border:1px solid #172330;border-radius:6px}
+#chart-empty{color:#c5d0dc;font:11px Manrope}
+#chart-empty small{color:#78889a}
+.chart-foot{padding:9px 2px 1px;gap:8px;color:#78889a;font:8px 'DM Mono'}
+#chart-overlay-status{color:#a7d7b2}
+.overlay-toggle{padding:7px 10px;font-size:9px}
+.analyst-panel{min-height:540px;padding:14px;background:#0b121a;border-color:#202d3b}
+.analyst-heading{padding-bottom:12px}
+.analyst-heading h2{font-size:13px}
+.analyst-heading .pill{font-size:8px}
+.chat-log{min-height:280px;max-height:470px;gap:10px}
+.chat-message{font-size:11px;border-radius:7px}
+.chat-message.assistant{background:#111b25;border-color:#263545}
+.chat-message.user{background:#182821;border-color:#334b3b}
+.chat-form{border:1px solid #263545;border-radius:8px;background:#080e15;padding:8px}
+.chat-form textarea{min-height:66px;font-size:12px}
+.bottom-grid{gap:10px;margin:10px 0 22px}
+.status-panel,.risk-panel{padding:14px;background:#0b121a;border-color:#202d3b}
+.panel-heading h2{font-size:15px}
+.status-panel .muted-copy{font-size:11px;line-height:1.65}
+.risk-items{gap:7px}
+.risk-items span{padding:9px;background:#0e1822;border:1px solid #1b2936;border-radius:5px}
+.risk-items b{color:#c4e5cc}
+.footnote{font-size:9px}
+.pill.good{color:#bde5c8;border-color:#3c6049}
+.pill.warn{color:#e6bd7b;border-color:#665338}
+.pill.bad{color:#df8f91;border-color:#684044}
+@media(max-width:900px){.app-shell{padding:0 12px}.main-grid{grid-template-columns:1fr}#chart{height:58vh;min-height:390px}.analyst-panel{min-height:430px}.chat-log{max-height:340px}.bottom-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.workspace-head{padding:17px 0 10px;flex-direction:row;align-items:center}.workspace-head h1{font-size:19px}.feed-state{font-size:8px}.terminal-toolbar{gap:7px;padding:9px;flex-wrap:wrap}.terminal-toolbar label{width:100%;justify-content:space-between}.terminal-toolbar select{flex:1;min-width:0}.timeframes{order:2;width:100%;margin:0;justify-content:space-between;overflow-x:auto}.timeframes button{padding:8px 9px}.terminal-toolbar>.button{order:1;margin-left:auto}#chart{height:54vh;min-height:350px;max-height:520px}.chart-title{gap:8px}.chart-price{font-size:15px}.chart-foot{font-size:7px}.chart-foot span:last-child{display:none}.analyst-panel{min-height:420px}.chat-log{min-height:260px;max-height:40vh}.bottom-grid{grid-template-columns:1fr}.risk-items{grid-template-columns:1fr 1fr}.pill{font-size:8px;padding:6px 8px}}
