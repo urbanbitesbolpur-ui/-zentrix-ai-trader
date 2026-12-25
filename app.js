@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
-let aiOverlaySelection=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
+let aiOverlaySelection=[],aiStructureDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
@@ -426,6 +426,31 @@ document.addEventListener("visibilitychange",()=>{
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;hideAICursor();activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
+function buildAIStructureDrawings(){
+ aiStructureDrawings=[];
+ const rows=latestAnalysis?.analysis?.ohlc_candles?.[activeTf];
+ if(!Array.isArray(rows)||rows.length<12)return {ok:false,reason:"No validated OHLC candle history was returned for "+activeTf+"."};
+ const bars=rows.map(r=>({time:Number(r?.[0]),open:Number(r?.[1]),high:Number(r?.[2]),low:Number(r?.[3]),close:Number(r?.[4])})).filter(b=>Number.isFinite(b.time)&&Number.isFinite(b.high)&&Number.isFinite(b.low)&&b.high>=b.low);
+ if(bars.length<12)return {ok:false,reason:"Not enough valid candles to confirm swing structure on "+activeTf+"."};
+ const highs=[],lows=[];
+ for(let i=2;i<bars.length-2;i++){
+  const b=bars[i],left=bars.slice(i-2,i),right=bars.slice(i+1,i+3);
+  if(left.every(x=>b.high>x.high)&&right.every(x=>b.high>=x.high))highs.push({index:i,time:bars[i].time,price:b.high});
+  if(left.every(x=>b.low<x.low)&&right.every(x=>b.low<=x.low))lows.push({index:i,time:bars[i].time,price:b.low});
+ }
+ const recentHighs=highs.slice(-2),recentLows=lows.slice(-2),last=bars[bars.length-1];
+ if(recentHighs.length<2||recentLows.length<2)return {ok:false,reason:"The available candles do not contain two confirmed swing highs and lows. No structure was drawn."};
+ const classify=(arr,high)=>{const a=arr[0],b=arr[1];return b.price>a.price?(high?"HH":"HL"):(high?"LH":"LL");};
+ const add=(id,type,points,label,color)=>aiStructureDrawings.push({id:"ai-structure-"+activeTf+"-"+id,type,points,label,color});
+ const h1=recentHighs[0],h2=recentHighs[1],l1=recentLows[0],l2=recentLows[1];
+ add("high-level","horizontal",[{time:h2.time,price:h2.price}],"Swing "+classify(recentHighs,true),"#e7a36c");
+ add("low-level","horizontal",[{time:l2.time,price:l2.price}],"Swing "+classify(recentLows,false),"#75cda0");
+ add("high-sequence","trendline",[{time:h1.time,price:h1.price},{time:h2.time,price:h2.price}],"","#e7a36c");
+ add("low-sequence","trendline",[{time:l1.time,price:l1.price},{time:l2.time,price:l2.price}],"","#75cda0");
+ add("high-tag","text",[{time:h2.time,price:h2.price}]," "+classify(recentHighs,true),"#e7a36c");
+ add("low-tag","text",[{time:l2.time,price:l2.price}]," "+classify(recentLows,false),"#75cda0");
+ return {ok:true,highs:recentHighs,lows:recentLows,last};
+}
 function drawChartOverlays(){
  if(!overlayCanvas||!overlayCtx)return;
  const status=$("chart-overlay-status");
@@ -470,20 +495,20 @@ function drawChartOverlays(){
    c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);
   }
  }
- const manual=userDrawings.slice().concat(aiDemoDrawings);if(drawingDraft)manual.push({id:"draft",type:drawingDraft.type,points:[...drawingDraft.points,...(drawingDraft.preview?[drawingDraft.preview]:[])],text:drawingDraft.text,color:"#f1d18c"});
+ const manual=aiStructureDrawings.slice().concat(userDrawings,aiDemoDrawings);if(drawingDraft)manual.push({id:"draft",type:drawingDraft.type,points:[...drawingDraft.points,...(drawingDraft.preview?[drawingDraft.preview]:[])],text:drawingDraft.text,color:"#f1d18c"});
  for(const d of manual){const p1=d.points?.[0],p2=d.points?.[1];if(!p1)continue;const x1=ts.timeToCoordinate(p1.time),y1=candleSeries.priceToCoordinate(p1.price);if(x1==null||y1==null)continue;const x2=p2?ts.timeToCoordinate(p2.time):null,y2=p2?candleSeries.priceToCoordinate(p2.price):null,col=d.color||"#b8f58a";c.save();c.strokeStyle=col;c.fillStyle=col;c.lineWidth=d.id===selectedUserDrawingId?2.2:1.5;
- if(d.type==="horizontal"){c.setLineDash([6,4]);c.beginPath();c.moveTo(0,y1);c.lineTo(pw,y1);c.stroke();c.setLineDash([]);tag("H-LINE · "+p1.price.toFixed(3),Math.max(4,x1),y1-3,col);}
+ if(d.type==="horizontal"){c.setLineDash([6,4]);c.beginPath();c.moveTo(0,y1);c.lineTo(pw,y1);c.stroke();c.setLineDash([]);tag((d.label||"H-LINE")+" · "+p1.price.toFixed(3),Math.max(4,x1),y1-3,col);}
  else if(d.type==="trendline"&&x2!=null&&y2!=null){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.fillRect(x1-3,y1-3,6,6);c.fillRect(x2-3,y2-3,6,6);}
  else if(d.type==="zone"&&x2!=null&&y2!=null){const l=Math.min(x1,x2),t=Math.min(y1,y2),ww=Math.max(2,Math.abs(x2-x1)),hh=Math.max(2,Math.abs(y2-y1));c.globalAlpha=.14;c.fillRect(l,t,ww,hh);c.globalAlpha=1;c.strokeRect(l,t,ww,hh);c.fillRect(x1-3,y1-3,6,6);c.fillRect(x2-3,y2-3,6,6);}
  else if(d.type==="fib"&&x2!=null&&y2!=null){const lo=Math.min(p1.price,p2.price),hi=Math.max(p1.price,p2.price);for(const lv of [0,.236,.382,.5,.618,.786,1]){const price=lo+(hi-lo)*lv,y=candleSeries.priceToCoordinate(price);if(y==null)continue;c.beginPath();c.moveTo(Math.max(0,Math.min(x1,x2)),y);c.lineTo(pw,y);c.stroke();tag((lv*100).toFixed(1)+"% · "+price.toFixed(3),Math.max(4,x1),y-2,col);}}
- else if(d.type==="text")tag(d.text||"NOTE",x1+5,y1-4,col);
+ else if(d.type==="text")tag(d.text||d.label||"NOTE",x1+5,y1-4,col);
  if(d.id===selectedUserDrawingId){c.beginPath();c.arc(x1,y1,5,0,Math.PI*2);c.stroke();if(x2!=null&&y2!=null){c.beginPath();c.arc(x2,y2,5,0,Math.PI*2);c.stroke();}}c.restore();
  }
  c.restore();if(status)status.textContent=(overlaysEnabled?"AI + ":"")+userDrawings.length+" MANUAL DRAWINGS · "+activeTf.toUpperCase();
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
- const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep|structure)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
+ const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
  if(!(show||why||hide)||!(ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
  if(hide){
   const nextFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";
@@ -549,7 +574,7 @@ function renderAnalysis(d){
   return lines.join("\n");
 }
 function isMarketAnalysisPrompt(prompt){
-  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
+  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt) || /\b(?:draw|mark|plot)\b.{0,35}\b(?:important\s+)?structure\b/i.test(prompt)
     || /\b(?:what(?:'s| is)?\s+(?:going on|happening|developing)\s+(?:in|with|to)\s+(?:the\s+)?(?:gold|silver|forex|crypto|nasdaq|dow|oil|bitcoin|ethereum|xauusd|xau\/usd|eurusd|gbpusd|usdjpy))\b/i.test(prompt)
     || /\b(?:how(?:'s| is)\s+(?:gold|silver|xauusd|bitcoin|nasdaq|the market)\s+(?:doing|moving|looking))\b/i.test(prompt)
     || /\b(?:gold|silver|xauusd|xau\/usd|nasdaq|bitcoin|ethereum)\s+(?:market\s+)?(?:now|today|right now|update|outlook)\b/i.test(prompt)
@@ -679,12 +704,27 @@ async function runAnalysis(prompt){
       overlayFilter="all";
       drawChartOverlays();
       // The AI cursor is an operator: it moves only when the user explicitly asks for chart markings.
-      if(wantsChartDraw)await animateAIDrawings(effectivePrompt);
+      if(wantsChartDraw){
+        const genericStructure=/\b(?:draw|mark|plot)\b.{0,35}\b(?:important\s+)?structure\b/i.test(effectivePrompt);
+        if(genericStructure){
+          const built=buildAIStructureDrawings();
+          if(built.ok){
+            drawChartOverlays();
+            const cursorPoints=[built.highs[0],built.highs[1],built.lows[0],built.lows[1]];
+            showAICursor("Mapping confirmed swing structure");
+            for(const p of cursorPoints){await animateCursorTo(p,"Checking "+(p===built.highs[0]||p===built.highs[1]?"swing high":"swing low"),420);}
+            hideAICursor();
+          }else{
+            drawChartOverlays();
+            addMessage("assistant","CHART DRAWING","I couldn't draw a reliable structure on "+activeTf+": "+built.reason);
+          }
+        }else await animateAIDrawings(effectivePrompt);
+      }
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const claudePrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
+      const claudePrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=claudePrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
       aiText=selectedAIProvider()==="openrouter"?await askOpenRouter(fullAnalysisPrompt,symbol):await askPuter(fullAnalysisPrompt);
       data.ai_status="available";
