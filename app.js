@@ -169,17 +169,22 @@ function renderAnalysis(d){
   if(a.nearby_news?.length){lines.push("");lines.push("Nearby calendar events: "+a.nearby_news.map(n=>n.title+" ("+n.impact+")").join("; ")+".");}
   lines.push("");
   lines.push(decision==="WATCH"?"Next: broker-price, spread and risk checks are still required before considering a manual entry.":"My decision: wait. I'll only flag a setup when the required evidence is present.");
-  lines.push("Manual execution only. No order has been placed.");
   return lines.join("\n");
+}
+function isMarketAnalysisPrompt(prompt){
+  return /\b(analy[sz]e|analysis|scan|market structure|current structure|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry price|stop loss|take profit|support and resistance|liquidity sweep|bos|choch|mss|fair value gap|fvg|order block|premium|discount|current price|live price)\b/i.test(prompt)
+    || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt);
 }
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
-  const symbol=selectedSymbol();addMessage("user","YOU",prompt);
-  const wait=addMessage("assistant","ZENTRIX","I’m checking the available market data first. I’ll only report structures that the stored candles can support.");
+  const symbol=selectedSymbol();const marketMode=isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
+  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking verified market data for this analysis.":"");
   try{
-    const sync=await syncMarket(symbol,"analysis");
-    if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
-    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt}});
+    if(marketMode){
+      const sync=await syncMarket(symbol,"analysis");
+      if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
+    }
+    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
       if(error?.context&&typeof error.context.json==="function"){
@@ -191,7 +196,7 @@ async function runAnalysis(prompt){
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
-    wait.querySelector("p").textContent=aiText ? formatAnalystResponse(aiText,symbol,prompt) : renderAnalysis(data);
+    wait.querySelector("p").textContent=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
   }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
   finally{busy=false;$("send-analysis").disabled=false;}
 }
