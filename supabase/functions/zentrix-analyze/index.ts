@@ -780,8 +780,12 @@ Deno.serve(async (req: Request) => {
     const { data: run, error: runError } = await admin.from("analysis_runs").insert({
       user_id: userId,
       instrument_symbol: symbol,
-      timeframe_context: { directional_bias: ["1h"], higher_context: ["4h", "1d"], setup: ["15m"], entry: ["5m"], refinement: ["1m"], additional_context: ["30m"], inspected_at: new Date().toISOString() },
-      strategy_name: "ADAPTIVE_MULTI_METHOD_EVIDENCE",
+      timeframe_context: {
+        inspected: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"],
+        structural_filter: explicitIctSmcMethod ? "explicitly_requested" : "evidence_only",
+        inspected_at: new Date().toISOString(),
+      },
+      strategy_name: explicitIctSmcMethod ? "ICT_SMC_STRUCTURAL_FILTER" : "ADAPTIVE_MULTI_METHOD_EVIDENCE",
       grade, health_score: score,
       confidence_note: !explicitIctSmcMethod ? "Adaptive multi-method evidence recorded. The ICT/SMC structural filter is retained as one evidence family, not a universal veto." : decision === "WATCH" ? "ICT/SMC structural filter indicates a candidate only; execution gates are not yet satisfied." : "ICT/SMC structural filter did not qualify a candidate; required conditions are missing.",
       data_quality: dataQuality,
