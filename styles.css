@@ -445,3 +445,90 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
 @media(max-width:600px){
  .hero-copy h1,.workspace-head h1{letter-spacing:-.055em}
 }
+
+
+/* ZENTRIX interface polish — aligned controls, consistent panels, refined actions */
+.brand{gap:13px;min-width:0}
+.brand-wordmark{display:flex;flex-direction:column;gap:3px;line-height:1}
+.brand-wordmark>span{font:800 15px var(--font-display);letter-spacing:.22em;color:#f0f8f1}
+.brand-wordmark small{display:block;margin:0;color:#8ca995;font:500 7px var(--font-data);letter-spacing:.19em;white-space:nowrap}
+.brand-mark{position:relative;display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:12px;overflow:hidden;font:800 25px var(--font-display);font-style:italic;letter-spacing:-.13em;transform:none}
+.brand-mark::before{content:"";position:absolute;inset:4px;border:1px solid #a5e9b52c;border-radius:8px;transform:rotate(45deg)}
+.brand-mark::after{content:"";position:absolute;left:8px;right:8px;bottom:8px;height:1px;background:linear-gradient(90deg,transparent,#b7f0c5,transparent);opacity:.7}
+.brand:hover .brand-mark{transform:translateY(-1px)}
+.workspace-head{gap:18px;min-width:0}
+.terminal-toolbar{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr) auto;align-items:center;gap:12px}
+.terminal-toolbar label{min-width:0}
+.terminal-toolbar select{min-width:0;width:100%;height:38px}
+.timeframes{min-width:0;display:flex;align-items:center;justify-content:center;gap:4px;margin:0;flex-wrap:wrap}
+.timeframes button{min-width:38px;height:34px;padding:0 9px}
+.terminal-toolbar>.button{height:38px;white-space:nowrap}
+.main-grid{align-items:stretch;gap:16px}
+.chart-panel,.analyst-panel,.status-panel,.calculator-panel{min-width:0;padding:20px}
+.chart-panel{display:flex;flex-direction:column}
+#chart{width:100%;min-width:0}
+.analyst-panel{gap:0}
+.analyst-heading{min-height:54px}
+.analysis-stage{padding:12px 2px;min-height:42px;font-size:10px;color:#a8beaE}
+.chat-log{min-width:0;scrollbar-width:thin;scrollbar-color:#385841 transparent}
+.chat-form{margin-top:auto;padding:14px 0 0;background:transparent}
+.chat-form textarea{display:block;min-height:78px;max-height:180px;width:100%;padding:14px 15px;border-radius:12px;line-height:1.55;resize:vertical}
+.chat-actions{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:11px}
+.premium-model-picker{width:100%;min-width:0;min-height:42px;justify-content:space-between;padding:5px 12px;border-radius:10px}
+.premium-model-picker select{width:1px;min-width:0;max-width:none;flex:1;text-align:right}
+.chat-control-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(116px,1.25fr);gap:9px;width:100%}
+.chat-control-row .button{height:46px;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border-radius:11px;font:650 11px var(--font-interface);white-space:nowrap}
+.chat-control-row .button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.chat-control-row .voice-button{background:linear-gradient(145deg,#172a1d,#0e1b13);border:1px solid #3b5e45;color:#d7e9dc}
+.chat-control-row .voice-button:hover{border-color:#79c88f;background:linear-gradient(145deg,#203b29,#112319)}
+.chat-control-row .voice-button.listening{background:#294323!important;border-color:#b8f58a!important;color:#e4ffd9!important}
+.chat-control-row .analyse-button{height:46px;border-radius:11px;background:linear-gradient(135deg,#d7f3dc 0%,#9be2ae 48%,#68c989 100%);border:1px solid #c5f0d0;color:#07140b;font:800 12px var(--font-display);letter-spacing:.01em;box-shadow:inset 0 1px #ffffffa8,0 7px 22px #56c47b30}
+.chat-control-row .analyse-button svg{width:16px;height:16px;stroke-width:2.2}
+.chat-control-row .button:focus-visible,.premium-model-picker select:focus-visible{outline:2px solid #a7e9b8;outline-offset:3px}
+.button:disabled{filter:saturate(.65);opacity:.62}
+.quick-actions,.quick-prompts{display:none!important}
+.bottom-grid{grid-template-columns:minmax(0,1fr);margin:16px 0 20px}
+.status-panel{min-height:130px}
+.calculator-panel{margin-top:0}
+.panel-heading,.calculator-head{gap:14px}
+.simple-calc{align-items:stretch}
+.simple-calc-inputs label,.simple-calc-output{min-width:0}
+@media(max-width:1050px){
+ .terminal-toolbar{grid-template-columns:minmax(180px,1fr) auto;gap:10px}
+ .timeframes{grid-column:1/-1;grid-row:2;justify-content:flex-start}
+ .terminal-toolbar>.button{grid-column:2;grid-row:1}
+ .main-grid{grid-template-columns:minmax(0,1fr)}
+ .analyst-panel{min-height:0}
+ .chat-log{max-height:360px}
+}
+@media(max-width:600px){
+ .topbar{height:62px}
+ .brand{gap:10px}
+ .brand-mark{width:37px;height:37px;flex-basis:37px;font-size:22px}
+ .brand-wordmark>span{font-size:13px;letter-spacing:.18em}
+ .brand-wordmark small{font-size:6px;letter-spacing:.13em}
+ .workspace-head{padding:21px 0 14px}
+ .terminal-toolbar{grid-template-columns:minmax(0,1fr) auto;padding:10px;gap:9px}
+ .terminal-toolbar label{grid-column:1/-1;width:100%;gap:10px}
+ .terminal-toolbar label select{flex:1;width:auto}
+ .terminal-toolbar>.button{grid-column:2;grid-row:2}
+ .timeframes{grid-column:1/-1;grid-row:3;justify-content:space-between;gap:3px}
+ .timeframes button{flex:1;min-width:0;padding:0 4px;height:33px;font-size:9px}
+ .chart-panel,.analyst-panel,.status-panel,.calculator-panel{padding:14px;border-radius:13px}
+ #chart{height:340px;min-height:300px}
+ .chart-foot{gap:8px;flex-wrap:wrap}
+ .chat-log{min-height:190px;max-height:300px}
+ .chat-form textarea{min-height:72px}
+ .chat-control-row{grid-template-columns:1fr 1fr 1.15fr;gap:7px}
+ .chat-control-row .button{height:44px;padding:0 7px;gap:6px;font-size:10px}
+ .chat-control-row .button svg{width:16px;height:16px}
+ .premium-model-picker{min-height:40px}
+ .premium-model-picker>span{font-size:7px}
+ .simple-calc{grid-template-columns:minmax(0,1fr);gap:12px}
+ .bottom-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:360px){
+ .chat-control-row{grid-template-columns:1fr 1fr}
+ .chat-control-row .analyse-button{grid-column:1/-1}
+ .timeframes button{font-size:8px}
+}
