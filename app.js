@@ -301,6 +301,12 @@ function scheduleLiveReconnect(symbol,generation){
 function connectLiveMarketStream(){
   if(!currentSession||!currentSession.access_token||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
+  if(symbol==="XAUUSD"||activeChartProvider==="OANDA"){
+    closeLiveMarketStream(false);
+    $("feed-label").textContent=activeChartProvider==="OANDA"?"OANDA CANDLES · NO MIXED LIVE FEED":"OANDA GOLD FEED REQUIRED";
+    $("feed-detail").textContent="ZENTRIX will not mix Twelve Data ticks into OANDA candles. The candle clock remains aligned to the selected timeframe; OANDA historical candles refresh separately.";
+    return;
+  }
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
   closeLiveMarketStream(false);
   const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol);
@@ -654,21 +660,27 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+activeChartProvider+" history + live ticks";
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
     .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
-    .order("observed_at",{ascending:false}).limit(500);
+    .order("observed_at",{ascending:false}).limit(1000);
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
+  const storedRows=data||[];
+  const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
+  activeChartProvider=symbol==="XAUUSD"?"OANDA":hasOanda?"OANDA":"Twelve Data";
+  if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
+  const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
+  updateCandleClockProvider();
   const seen=new Set();
-  const rows=(data||[]).filter(r=>{
+  const rows=providerRows.filter(r=>{
     const t=candleOpenTime(r,activeTf),o=Number(r.open_price),h=Number(r.high_price),l=Number(r.low_price),c=Number(r.close_price);
     const valid=Number.isFinite(t)&&[o,h,l,c].every(Number.isFinite)&&h>=Math.max(o,c,l)&&l<=Math.min(o,c,h);
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage(symbol==="XAUUSD"?"OANDA:XAUUSD candles are not configured or not yet available for "+esc(activeTf)+".<br><small>Add your OANDA API token to Supabase Edge Function secrets, then refresh. Twelve Data candles are deliberately not mixed into the gold chart.</small>":"No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
@@ -715,11 +727,11 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
     try{
       const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
-      if(error)throw new Error(error.message||"Twelve Data request failed");
-      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
+      if(error)throw new Error(error.message||"Market-data request failed");
+      if(!data||data.error||data.ok!==true)throw new Error(data?.note||data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
       if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
-      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles refreshed from "+(data.provider||"the configured provider")+". "+(data.note||""));
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
@@ -1263,6 +1275,7 @@ $("calc-stop-distance")?.addEventListener("input",calculatePosition);
 $("symbol").addEventListener("change",calculatePosition);
 calculatePosition();
 document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("click",()=>setDrawingTool(b.dataset.drawTool)));
+setDrawingTool("pan");
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;activeConversationId=null;chatConversations=[];if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;}showAuth();}});
