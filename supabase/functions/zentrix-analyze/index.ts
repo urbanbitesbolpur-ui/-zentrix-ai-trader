@@ -80,6 +80,45 @@ async function callOpenRouter(system: string, user: string, temperature: number,
   if (!answer) throw new Error(model + " returned an empty answer");
   return { answer, model: json?.model ?? model };
 }
+async function streamOpenRouterResponse(system: string, user: string, temperature: number, maxTokens: number, model = DEFAULT_AI_MODEL): Promise<Response> {
+  const apiKey = (Deno.env.get("OPENROUTER_API_KEY") || "").trim();
+  if (!apiKey) return reply({ error: "OpenRouter is not configured", code: "AI_NOT_CONFIGURED" }, 503);
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + apiKey,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://zentrix.ai",
+      "X-Title": "ZENTRIX AI Trader",
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      temperature,
+      max_tokens: maxTokens,
+      top_p: 0.9,
+      stream: true,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    let detail = body;
+    try { detail = JSON.parse(body)?.error?.message ?? body; } catch (_) {}
+    console.error("ZENTRIX OpenRouter streaming request failed", { status: response.status, detail: String(detail).slice(0, 300) });
+    return reply({ error: "OpenRouter request failed", detail: String(detail).slice(0, 300), code: "AI_PROVIDER_REQUEST_FAILED" }, 502);
+  }
+  if (!response.body) return reply({ error: "OpenRouter returned no response stream" }, 502);
+  return new Response(response.body, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
 type Bar = { time: number; observedAt: number; open: number; high: number; low: number; close: number; quality: string; delayed: boolean; closed: boolean };
 const num = (v: unknown) => v === null || v === undefined ? NaN : Number(v);
 const isFiniteBar = (b: Bar) => [b.open, b.high, b.low, b.close].every(Number.isFinite) &&
@@ -262,6 +301,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const userPrompt = String(body?.prompt ?? "").slice(0, 80000).trim();
+
+    if (body?.mode === "conversation_stream") {
+      const chartContext = body?.chart_context && typeof body.chart_context === "object"
+        ? JSON.stringify(body.chart_context).slice(0, 18000)
+        : "";
+      const conversationSystem = "You are Zentrix, a helpful, natural conversational assistant inside a chart-aware trading workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, treat it as the current stored analysis for that symbol and use it to answer follow-up questions. Clearly distinguish the last analysis from a live quote: it is not live unless a fresh market check confirms it. Never invent prices, candles, news, order flow, broker positions, or signals. If no chart context is supplied, do not pretend to see a chart. For a fresh market scan, the app must call the deterministic market-analysis engine; do not fabricate a scan. Keep replies concise, use short headings or bullets when useful, and never add execution-status boilerplate. Never claim to place trades or monitor continuously.";
+      const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT (prior engine result; not a live quote):\n" + chartContext : "");
+      return await streamOpenRouterResponse(conversationSystem, contextualPrompt, 0.35, 1600, selectedModel);
+    }
 
     // Ordinary chat and AI explanations use a server-side provider key.
     // The deterministic ICT/SMC engine remains the only source of market facts and verdicts.
