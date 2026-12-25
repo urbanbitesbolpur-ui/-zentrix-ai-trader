@@ -142,6 +142,88 @@ function normalize(rows: any[], timeframe: string): Bar[] {
     .filter((bar, index, sorted) => index === 0 || bar.time !== sorted[index - 1].time);
 }
 
+function emaSeries(values: number[], period: number): Array<number | null> {
+  const output: Array<number | null> = Array(values.length).fill(null);
+  if (values.length < period || period < 1) return output;
+  const seed = values.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+  output[period - 1] = seed;
+  const alpha = 2 / (period + 1);
+  for (let i = period; i < values.length; i++) output[i] = values[i] * alpha + (output[i - 1] as number) * (1 - alpha);
+  return output;
+}
+
+function calculateIndicators(bars: Bar[]) {
+  if (!bars.length) return { status: "insufficient_data" };
+  const closes = bars.map(bar => bar.close);
+  const ema20Series = emaSeries(closes, 20), ema50Series = emaSeries(closes, 50), ema200Series = emaSeries(closes, 200);
+  const last = (values: Array<number | null>) => values.at(-1) ?? null;
+  let rsi14: number | null = null;
+  if (closes.length >= 15) {
+    let gain = 0, loss = 0;
+    for (let i = 1; i <= 14; i++) {
+      const change = closes[i] - closes[i - 1];
+      if (change > 0) gain += change; else loss -= change;
+    }
+    gain /= 14; loss /= 14;
+    for (let i = 15; i < closes.length; i++) {
+      const change = closes[i] - closes[i - 1];
+      gain = (gain * 13 + Math.max(0, change)) / 14;
+      loss = (loss * 13 + Math.max(0, -change)) / 14;
+    }
+    rsi14 = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  }
+  let atr14: number | null = null;
+  if (bars.length >= 15) {
+    const ranges: number[] = [];
+    for (let i = 1; i < bars.length; i++) {
+      const current = bars[i], previous = bars[i - 1];
+      ranges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+    }
+    if (ranges.length >= 14) {
+      atr14 = ranges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
+      for (let i = 14; i < ranges.length; i++) atr14 = ((atr14 as number) * 13 + ranges[i]) / 14;
+    }
+  }
+  const ema12 = emaSeries(closes, 12), ema26 = emaSeries(closes, 26);
+  const macdValues: number[] = [];
+  for (let i = 0; i < closes.length; i++) {
+    if (ema12[i] !== null && ema26[i] !== null) macdValues.push((ema12[i] as number) - (ema26[i] as number));
+  }
+  const macdSignalSeries = emaSeries(macdValues, 9);
+  const macdLine = macdValues.at(-1) ?? null, macdSignal = last(macdSignalSeries);
+  const recent = closes.slice(-20);
+  let bollinger: Record<string, number> | null = null;
+  if (recent.length === 20) {
+    const mean = recent.reduce((sum, value) => sum + value, 0) / recent.length;
+    const variance = recent.reduce((sum, value) => sum + (value - mean) ** 2, 0) / recent.length;
+    const deviation = Math.sqrt(variance);
+    bollinger = { middle: mean, upper: mean + 2 * deviation, lower: mean - 2 * deviation };
+  }
+  const rangeBars = bars.slice(-20);
+  const donchian20 = rangeBars.length === 20 ? {
+    high: Math.max(...rangeBars.map(bar => bar.high)),
+    low: Math.min(...rangeBars.map(bar => bar.low)),
+  } : null;
+  const e20 = last(ema20Series), e50 = last(ema50Series), e200 = last(ema200Series);
+  const trend = e20 !== null && e50 !== null
+    ? (e20 > e50 && closes.at(-1)! > e20 ? "bullish" : e20 < e50 && closes.at(-1)! < e20 ? "bearish" : "mixed")
+    : "insufficient_history";
+  return {
+    status: "computed_from_validated_ohlc",
+    ema: { ema20: e20, ema50: e50, ema200: e200, trend },
+    momentum: {
+      rsi14: rsi14 === null ? null : Number(rsi14.toFixed(2)),
+      macd: macdLine === null || macdSignal === null ? null : {
+        line: Number(macdLine.toFixed(8)), signal: Number(macdSignal.toFixed(8)),
+        histogram: Number((macdLine - macdSignal).toFixed(8)),
+      },
+    },
+    volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), bollinger20_2: bollinger },
+    breakout_reference: { donchian20 },
+    volume_based_metrics: { available: false, reason: "The current validated candle feed supplies OHLC but no volume field; VWAP, OBV and volume profile are not calculated." },
+  };
+}
+
 function pivots(bars: Bar[], left = 2, right = 2) {
   const highs: number[] = [], lows: number[] = [];
   for (let i = left; i < bars.length - right; i++) {
@@ -426,6 +508,11 @@ Deno.serve(async (req: Request) => {
       const s1 = structure(m1, "1m"), s5 = structure(m5, "5m"), s15 = structure(m15, "15m"),
         s30 = structure(m30, "30m"), sh1 = structure(h1, "1h"), sh4 = structure(h4, "4h"),
         sd1 = structure(d1, "1d");
+      const technicalIndicators = {
+        "1m": calculateIndicators(m1), "5m": calculateIndicators(m5),
+        "15m": calculateIndicators(m15), "30m": calculateIndicators(m30),
+        "1h": calculateIndicators(h1), "4h": calculateIndicators(h4), "1d": calculateIndicators(d1),
+      };
 
       // Fixed hierarchy: 1H bias -> 15M setup -> 5M entry -> 1M refinement.
       // 4H confirms higher-timeframe context; an opposing 1D bias blocks a candidate.
@@ -462,9 +549,10 @@ Deno.serve(async (req: Request) => {
       detail = {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
-        methodology: "Confirmed OHLC price structure and ICT/SMC location concepts. Trend context is reported separately from entry confirmation; no fabricated order-flow.",
+        methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. ICT/SMC concepts are available but are not mandatory for the narrative. Volume-derived methods are unavailable without volume data.",
         candle_format: "[unix_seconds, open, high, low, close]; last 60 validated closed candles per available timeframe.",
         ohlc_candles: ohlcCandles,
+        technical_indicators: technicalIndicators,
         timeframes: { "1m": s1, "5m": s5, "15m": s15, "30m": s30, "1h": sh1, "4h": sh4, "1d": sd1 },
         timeframe_summary: Object.fromEntries([["1m",s1],["5m",s5],["15m",s15],["30m",s30],["1h",sh1],["4h",sh4],["1d",sd1]].map(([tf,s]) => [tf, { bias: s.direction === "buy" ? "bullish" : s.direction === "sell" ? "bearish" : s.priorTrend, last_close: s.lastClose, range_high: s.rangeHigh, equilibrium: s.midpoint, range_low: s.rangeLow, location: s.premiumDiscount, bullish_bos: s.bullishBos, bearish_bos: s.bearishBos, bullish_mss: s.bullishMss, bearish_mss: s.bearishMss, liquidity_sweep_low: s.sweepLow, liquidity_sweep_high: s.sweepHigh, fvg: s.fvg, order_block: s.orderBlock }])),
         confirmations: {
@@ -511,6 +599,11 @@ Deno.serve(async (req: Request) => {
         methodology: "Validated OHLC evidence is supplied for adaptive price-action analysis; indicators not computed by the engine must not be invented.",
         candle_format: "[unix_seconds, open, high, low, close]; last 60 validated closed candles per available timeframe.",
         ohlc_candles: ohlcCandles,
+        technical_indicators: {
+          "1m": calculateIndicators(m1), "5m": calculateIndicators(m5),
+          "15m": calculateIndicators(m15), "30m": calculateIndicators(m30),
+          "1h": calculateIndicators(h1), "4h": calculateIndicators(h4), "1d": calculateIndicators(d1),
+        },
         available_bars: { "1m": m1.length, "5m": m5.length, "15m": m15.length, "30m": m30.length, "1h": h1.length, "4h": h4.length, "1d": d1.length },
         freshness, valid_quality: validQuality, source_validation: sourceValidation,
         reason: !enough ? "Insufficient candle history." : stale ? "One or more timeframes are stale." : !sourceFresh ? "Price provider sync is not recent." : "Candle quality is delayed, unverified or invalid.",
@@ -594,7 +687,7 @@ Deno.serve(async (req: Request) => {
       user_id: userId,
       instrument_symbol: symbol,
       timeframe_context: { directional_bias: ["1h"], higher_context: ["4h", "1d"], setup: ["15m"], entry: ["5m"], refinement: ["1m"], additional_context: ["30m"], inspected_at: new Date().toISOString() },
-      strategy_name: "ICT_SMC_STRUCTURE",
+      strategy_name: "ADAPTIVE_MULTI_METHOD_EVIDENCE",
       grade, health_score: score,
       confidence_note: decision === "WATCH" ? "Candidate only; execution gates are not yet satisfied." : "No trade. Required data or setup conditions are missing.",
       data_quality: dataQuality,
