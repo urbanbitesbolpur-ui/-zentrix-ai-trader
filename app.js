@@ -217,11 +217,19 @@ $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[da
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
 function drawChartOverlays(){
- if(!overlayCanvas||!overlayCtx||!chart||!candleSeries||!chartHasData)return;
+ if(!overlayCanvas||!overlayCtx)return;
+ const status=$("chart-overlay-status");
+ if(!overlaysEnabled){
+  overlayCanvas.style.display="none";
+  const c=overlayCtx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,overlayCanvas.width,overlayCanvas.height);
+  if(status)status.textContent="CHART CLEAN · DRAWINGS HIDDEN";
+  return;
+ }
+ overlayCanvas.style.display="block";
+ if(!chart||!candleSeries||!chartHasData)return;
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="CHART CLEAN · DRAWINGS HIDDEN";return;}
  const raw=currentTimeframeDrawings();let items=raw;
  if(overlayFilter==="all"){
   items=activeTf==="1m"
