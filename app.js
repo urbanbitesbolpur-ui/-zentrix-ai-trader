@@ -149,7 +149,7 @@ function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverla
 function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
 
 
-let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiDemoDrawings=[];
+let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
  if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
@@ -170,6 +170,7 @@ function setAICursorStatus(label,started=aiCursorStartedAt){
  const el=$("ai-cursor-status");if(!el)return;
  const elapsed=Math.max(0,(performance.now()-started)/1000);
  el.textContent=label+" · "+elapsed.toFixed(1)+"s";
+ if(!aiCursorMoving&&aiCursorAnchor&&aiCursorNode){const p=cursorPoint(aiCursorAnchor.time,aiCursorAnchor.price);if(p){aiCursorNode.style.transform="translate("+p.x+"px,"+p.y+"px)";aiCursorNode._zentrixPoint=p;}}
 }
 function showAICursor(label="AI is working"){
  const node=ensureAICursor();if(!node)return;
@@ -177,13 +178,14 @@ function showAICursor(label="AI is working"){
  if(aiCursorTicker)clearInterval(aiCursorTicker);aiCursorTicker=setInterval(()=>setAICursorStatus(label),100);
 }
 function hideAICursor(){
- ++aiCursorRun;if(aiCursorTicker){clearInterval(aiCursorTicker);aiCursorTicker=null;}
+ ++aiCursorRun;aiCursorAnchor=null;aiCursorMoving=false;if(aiCursorTicker){clearInterval(aiCursorTicker);aiCursorTicker=null;}
  if(aiCursorNode){aiCursorNode.classList.remove("is-active","is-drawing");aiCursorNode.style.opacity="0";}
  const status=$("ai-cursor-status");if(status)status.textContent="";
 }
 function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null){
  return new Promise(resolve=>{
   const node=ensureAICursor(),run=aiCursorRun;if(!node||!chart||!candleSeries){resolve(false);return;}
+  aiCursorAnchor={time:Number(anchor.time),price:Number(anchor.price)};aiCursorMoving=true;
   const start=performance.now(),from=node._zentrixPoint||{x:Math.max(20,chart.timeScale().width()*.5),y:$("chart").clientHeight*.5};
   node.querySelector(".ai-cursor-label").textContent="AI";
   node.classList.add("is-active");node.style.opacity="1";setAICursorStatus(label);
@@ -197,7 +199,7 @@ function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null)
    node._zentrixPoint={x,y};
    if(onFrame)onFrame(x,y,raw);
    setAICursorStatus(label);
-   if(raw<1)requestAnimationFrame(frame);else resolve(true);
+   if(raw<1)requestAnimationFrame(frame);else{aiCursorMoving=false;resolve(true);}
   };
   requestAnimationFrame(frame);
  });
