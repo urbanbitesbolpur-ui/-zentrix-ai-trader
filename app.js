@@ -364,7 +364,7 @@ function updateCandleCountdown(){
 }
 setInterval(updateCandleCountdown,1000);
 
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();initChatHistory().then(()=>{connectLiveMarketStream();return syncMarket(selectedSymbol(),"initial");}).catch(error=>console.warn("Workspace initialization failed",error));}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();initChatHistory().then(()=>{connectLiveMarketStream();return syncMarket(selectedSymbol(),"initial",activeTf);}).catch(error=>console.warn("Workspace initialization failed",error));}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
@@ -611,7 +611,7 @@ async function loadChart(){
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
     .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
     .order("observed_at",{ascending:false}).limit(500);
-  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");return;}
+  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const seen=new Set();
   const rows=(data||[]).filter(r=>{
     const t=candleOpenTime(r,activeTf),o=Number(r.open_price),h=Number(r.high_price),l=Number(r.low_price),c=Number(r.close_price);
@@ -619,7 +619,7 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   drawChartOverlays();
@@ -636,6 +636,7 @@ async function loadChart(){
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
   $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. Historical REST candles; live tick stream is separate.";
+  restoreLiveStreamStatus();
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
@@ -696,6 +697,24 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
   };
   drawChartOverlays();
 }
+function restoreLiveStreamStatus(){
+ if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
+ const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+ if(age===null){
+  $("feed-label").textContent="LIVE STREAM CONNECTED · WAITING FOR FIRST TICK";
+  $("feed-pill").textContent="STREAM CONNECTED";$("feed-pill").className="pill good";
+  $("feed-detail").textContent="The secure Twelve Data stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
+ }else if(age<=30){
+  $("feed-label").textContent="LIVE · TWELVE DATA";
+  $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
+  $("feed-detail").textContent="Twelve Data live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
+ }else{
+  $("feed-label").textContent="STREAM CONNECTED · NO RECENT TICK";
+  $("feed-pill").textContent="NO RECENT TICK";$("feed-pill").className="pill warn";
+  $("feed-detail").textContent="The WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
+ }
+ return true;
+}
 async function loadFeedStatus(){
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
@@ -705,6 +724,7 @@ async function loadFeedStatus(){
   ]);
   if(error){
     priceSourceTrusted=false;
+    if(restoreLiveStreamStatus())return;
     $("feed-label").textContent="STATUS CHECK FAILED";
     $("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill warn";
     $("feed-detail").textContent="ZENTRIX could not retrieve provider status. Existing chart data is not automatically considered fresh.";
@@ -730,6 +750,7 @@ async function loadFeedStatus(){
       :source?.status==="connected"
         ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
         :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
+  if(restoreLiveStreamStatus())return;
   drawChartOverlays();
 }
 
@@ -883,8 +904,13 @@ function renderMarketEvidence(d){
   if(frame?.rangeHigh!==undefined&&frame?.rangeLow!==undefined)line+="; recent range "+frame.rangeLow+"–"+frame.rangeHigh;
   if(tech?.ema){line+="; EMA20/50 "+(tech.ema.ema20??"—")+"/"+(tech.ema.ema50??"—");}
   if(tech?.momentum?.rsi14!==null&&tech?.momentum?.rsi14!==undefined)line+="; RSI14 "+tech.momentum.rsi14;
+  if(tech?.momentum?.rsi14_divergence?.status&&tech.momentum.rsi14_divergence.status!=="no_confirmed_divergence")line+="; "+tech.momentum.rsi14_divergence.status;
   if(tech?.momentum?.macd)line+="; MACD histogram "+tech.momentum.macd.histogram;
   if(tech?.volatility?.atr14!==null&&tech?.volatility?.atr14!==undefined)line+="; ATR14 "+tech.volatility.atr14;
+  if(tech?.volatility?.adx14!==null&&tech?.volatility?.adx14!==undefined)line+="; ADX14 "+tech.volatility.adx14;
+  if(tech?.volatility?.bollinger20_2)line+="; Bollinger range "+tech.volatility.bollinger20_2.lower+"–"+tech.volatility.bollinger20_2.upper;
+  if(tech?.breakout_reference?.status)line+="; Donchian "+tech.breakout_reference.status;
+  if(tech?.fibonacci_retracement)line+="; rolling Fib 50% "+(tech.fibonacci_retracement.retracement_after_up_move?.["0.5"]??"—");
   if(frame?.bullishMss)line+="; bullish MSS";
   if(frame?.bearishMss)line+="; bearish MSS";
   if(frame?.sweepLow)line+="; low sweep";
@@ -1005,10 +1031,11 @@ async function runAnalysis(prompt){
   const chartActionFollowup=isChartActionFollowup(prompt,priorMessages,symbol);
   const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
   const analysisRequestPrompt=chartActionFollowup?"Continue the previous chart analysis for "+symbol+". Reassess the current evidence and respond to this follow-up without adding unrelated chart annotations. User request: "+prompt:effectivePrompt;
- const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader)\b/i.test(effectivePrompt);
- const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\b/i.test(effectivePrompt);
+ const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader|liquidity sweep|order block|fvg|fair value gap|bos|mss|premium discount)\b/i.test(effectivePrompt);
+ const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|adx|atr|bollinger|donchian|breakout|mean reversion|momentum|trend following|price action|trendline|trend analysis|scalping|swing trading)\b/i.test(effectivePrompt);
  const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt);
  const explicitTradeDecision=/\b(?:should i (?:buy|sell|enter|trade)|trade plan|trade setup|setup candidate|buy signal|sell signal|buy candidate|sell candidate|entry (?:plan|level|price)|stop loss|take profit|long or short|go long|go short|enter (?:long|short)|is this a good trade|find (?:me )?a trade|trade opportunity|where (?:should|would) i enter)\b/i.test(effectivePrompt);
+ const useStructuralTradeGate=wantsExplicitSMC;
  const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
   addMessage("user","YOU",prompt);
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
@@ -1059,7 +1086,6 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
       return;
     }
-    const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     if(marketMode){
       latestAnalysis={...data,stale:false};
       overlaysEnabled=wantsChartDraw;
@@ -1090,9 +1116,14 @@ async function runAnalysis(prompt){
       }
     }
     let aiText=String(data.analyst_response||"").trim();
-    try{
+    const confirmations=data.analysis?.confirmations||{};
+    const dataGateFailed=data.data_quality!=="verified";
+    const newsGateFailed=confirmations.news_calendar_fresh!==true||confirmations.high_impact_news_clear!==true;
+    if(explicitTradeDecision&&(dataGateFailed||newsGateFailed)){
+      data.ai_status="trade_gated";
+    }else try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. For general market analysis, do not force a BUY/SELL/NO TRADE verdict; explain market condition, evidence, scenarios and invalidation naturally. Only provide a trade qualification when the user explicitly asks for an entry, setup or trade decision. For an explicit trade request, respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Use supplied technical_indicators when relevant; never invent indicator values. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
+      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Unless ICT/SMC was explicitly requested, the engine's top-level decision, grade and score describe only its separately reported ICT/SMC structural filter; they are not universal trade verdicts or confidence scores for other methods. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. For general market analysis, do not force a BUY/SELL/NO TRADE verdict; explain market condition, evidence, scenarios and invalidation naturally. Only provide a trade qualification when the user explicitly asks for an entry, setup or trade decision. For an explicit ICT/SMC trade request, respect the deterministic ICT/SMC structural filter: never upgrade its NO_TRADE or INSUFFICIENT_DATA result; WATCH is only a candidate, never an entry instruction. For an adaptive or non-ICT methodology, the ICT/SMC filter is only one evidence family and is not a universal veto: assess the requested or best-fit method using the actual supplied indicators and OHLC evidence. Regardless of method, never describe an actionable candidate unless data_quality is verified, the news calendar is fresh, and the high-impact news window is clear. If those data/news gates fail, provide market context only and explicitly withhold a trade candidate. No broker-accurate lot size is available unless a verified broker specification is supplied. Use supplied technical_indicators when relevant; never invent indicator values. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(data);
       aiText=await askOpenRouter(fullAnalysisPrompt,symbol,partial=>{
         const body=wait.querySelector(".message-body");body.textContent=partial;$("chat-log").scrollTop=$("chat-log").scrollHeight;
@@ -1102,14 +1133,25 @@ async function runAnalysis(prompt){
       data.ai_status="openrouter_unavailable";
       console.warn("OpenRouter explanation failed; retaining deterministic engine explanation",providerError);
     }
-    const engineVerdict=safeDecision==="WATCH"?"ENGINE VERDICT — WATCH / POTENTIAL SETUP; NOT AN ENTRY INSTRUCTION.":safeDecision==="INSUFFICIENT_DATA"?"ENGINE VERDICT — INSUFFICIENT DATA; NO TRADE CANDIDATE IS PERMITTED.":"ENGINE VERDICT — NO TRADE; DO NOT ENTER BASED ON THIS EXPLANATION.";
+    const engineVerdict=String(data.decision||"NO_TRADE").toUpperCase()==="WATCH"?"ICT/SMC FILTER — WATCH / POTENTIAL STRUCTURAL SETUP; NOT AN ENTRY INSTRUCTION.":String(data.decision||"NO_TRADE").toUpperCase()==="INSUFFICIENT_DATA"?"ICT/SMC FILTER — INSUFFICIENT DATA.":"ICT/SMC FILTER — NO STRUCTURAL CANDIDATE.";
+    const methodGateMessage=dataGateFailed
+      ?"NO ACTIONABLE TRADE — validated market data is not fully verified across the required timeframes."
+      :newsGateFailed
+        ?"NO ACTIONABLE TRADE — the economic calendar is not confirmed fresh and clear of high-impact events."
+        :data.ai_status==="openrouter_unavailable"
+          ?"AI METHOD REVIEW UNAVAILABLE — the selected model did not complete an assessment, so no actionable recommendation is available."
+          :"METHOD-SPECIFIC REVIEW — the AI may assess the requested or best-fit method from supplied evidence. No broker-verified position size is available.";
     const responseText=aiText
       ? (marketMode
-        ? (explicitTradeDecision?engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic trade-safety gate is authoritative and cannot be upgraded by the AI model.":formatAnalystResponse(aiText,symbol,prompt))
+        ? (explicitTradeDecision
+          ? (useStructuralTradeGate
+            ? engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe ICT/SMC structural filter applies because you explicitly requested ICT/SMC."
+            : (dataGateFailed||newsGateFailed?methodGateMessage+"\n\n"+renderMarketEvidence(data):methodGateMessage+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)))
+          : formatAnalystResponse(aiText,symbol,prompt))
         : aiText)
-      : (marketMode&&!explicitTradeDecision?renderMarketEvidence(data):renderAnalysis(data));
+      : (marketMode&&!explicitTradeDecision?renderMarketEvidence(data):useStructuralTradeGate?renderAnalysis(data):methodGateMessage+"\n\n"+renderMarketEvidence(data));
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
-    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
+    if(marketMode&&data.ai_status==="openrouter_unavailable")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
   }catch(err){wait.querySelector(".message-body").textContent=(marketMode?"NO TRADE — request failed safely: ":"The selected AI model could not respond: ")+(err.message||"Unknown error");}
   finally{
     if(voiceReplyPending){
@@ -1141,7 +1183,7 @@ function calcChartPrice(){const v=Number(($("chart-price")?.textContent||"").rep
 function calculatePosition(){
  const symbol=selectedSymbol(),spec=calcDefaults[symbol],balance=calcNum("balance"),riskPct=calcNum("risk"),distance=calcNum("stop-distance");
  $("calc-market-name").textContent=symbol;
- $("calc-market-spec").textContent=spec?spec.note:"No configured contract preset for this market.";
+ $("calc-market-spec").textContent=spec?spec.note+" · Illustrative only; not verified against your broker.":"No configured contract preset for this market.";
  $("calc-risk-amount").textContent=balance>0&&riskPct>0?"$"+fmt(balance*riskPct/100,2):"—";
  if(!spec||balance<=0||riskPct<=0||riskPct>5||distance<=0){
   $("calc-lots").textContent="—";$("calc-risk-actual").textContent="—";$("calc-pip-value").textContent="—";
@@ -1154,7 +1196,7 @@ function calculatePosition(){
  const lots=Math.floor(rawLots/spec.step+1e-9)*spec.step,rounded=Number(lots.toFixed(6)),actual=rounded*distance*pipValue;
  $("calc-lots").textContent=rounded>=spec.min?fmt(rounded,3):"NO VALID LOT";
  $("calc-risk-actual").textContent="$"+fmt(actual,2);$("calc-pip-value").textContent="$"+fmt(pipValue,4);
- $("calc-lot-detail").textContent=rounded>=spec.min?"Risk capped at "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" units/contracts":"Calculated size is below the assumed broker minimum of "+spec.min+" lot.";
+ $("calc-lot-detail").textContent=rounded>=spec.min?"Illustrative estimate only · assumed risk "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" assumed units/contracts. No verified MT5 broker specification is configured; do not use this as a live order size.":"Illustrative size is below the assumed broker minimum of "+spec.min+" lot. Broker settings are not verified.";
 }
 const calcProfileKey="zentrix_calc_profile_v1";
 try{

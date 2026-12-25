@@ -152,36 +152,64 @@ function emaSeries(values: number[], period: number): Array<number | null> {
   return output;
 }
 
+function rsiSeries(values: number[], period = 14): Array<number | null> {
+  const output: Array<number | null> = Array(values.length).fill(null);
+  if (values.length <= period) return output;
+  let gain = 0, loss = 0;
+  for (let i = 1; i <= period; i++) {
+    const change = values[i] - values[i - 1];
+    if (change > 0) gain += change; else loss -= change;
+  }
+  gain /= period; loss /= period;
+  output[period] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  for (let i = period + 1; i < values.length; i++) {
+    const change = values[i] - values[i - 1];
+    gain = (gain * (period - 1) + Math.max(0, change)) / period;
+    loss = (loss * (period - 1) + Math.max(0, -change)) / period;
+    output[i] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  }
+  return output;
+}
+
 function calculateIndicators(bars: Bar[]) {
   if (!bars.length) return { status: "insufficient_data" };
   const closes = bars.map(bar => bar.close);
   const ema20Series = emaSeries(closes, 20), ema50Series = emaSeries(closes, 50), ema200Series = emaSeries(closes, 200);
   const last = (values: Array<number | null>) => values.at(-1) ?? null;
-  let rsi14: number | null = null;
-  if (closes.length >= 15) {
-    let gain = 0, loss = 0;
-    for (let i = 1; i <= 14; i++) {
-      const change = closes[i] - closes[i - 1];
-      if (change > 0) gain += change; else loss -= change;
-    }
-    gain /= 14; loss /= 14;
-    for (let i = 15; i < closes.length; i++) {
-      const change = closes[i] - closes[i - 1];
-      gain = (gain * 13 + Math.max(0, change)) / 14;
-      loss = (loss * 13 + Math.max(0, -change)) / 14;
-    }
-    rsi14 = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  const rsiValues = rsiSeries(closes, 14);
+  const rsi14 = rsiValues.at(-1) ?? null;
+  let atr14: number | null = null, adx14: number | null = null, plusDi14: number | null = null, minusDi14: number | null = null;
+  const trueRanges: number[] = [], plusMoves: number[] = [], minusMoves: number[] = [];
+  for (let i = 1; i < bars.length; i++) {
+    const current = bars[i], previous = bars[i - 1];
+    trueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+    const up = current.high - previous.high, down = previous.low - current.low;
+    plusMoves.push(up > down && up > 0 ? up : 0);
+    minusMoves.push(down > up && down > 0 ? down : 0);
   }
-  let atr14: number | null = null;
-  if (bars.length >= 15) {
-    const ranges: number[] = [];
-    for (let i = 1; i < bars.length; i++) {
-      const current = bars[i], previous = bars[i - 1];
-      ranges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+  if (trueRanges.length >= 14) {
+    atr14 = trueRanges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
+    for (let i = 14; i < trueRanges.length; i++) atr14 = ((atr14 as number) * 13 + trueRanges[i]) / 14;
+  }
+  if (trueRanges.length >= 27) {
+    let trSmooth = trueRanges.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    let plusSmooth = plusMoves.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    let minusSmooth = minusMoves.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    const dxValues: number[] = [];
+    for (let i = 13; i < trueRanges.length; i++) {
+      if (i > 13) {
+        trSmooth = trSmooth - trSmooth / 14 + trueRanges[i];
+        plusSmooth = plusSmooth - plusSmooth / 14 + plusMoves[i];
+        minusSmooth = minusSmooth - minusSmooth / 14 + minusMoves[i];
+      }
+      const pdi = trSmooth > 0 ? 100 * plusSmooth / trSmooth : 0;
+      const mdi = trSmooth > 0 ? 100 * minusSmooth / trSmooth : 0;
+      plusDi14 = pdi; minusDi14 = mdi;
+      dxValues.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
     }
-    if (ranges.length >= 14) {
-      atr14 = ranges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
-      for (let i = 14; i < ranges.length; i++) atr14 = ((atr14 as number) * 13 + ranges[i]) / 14;
+    if (dxValues.length >= 14) {
+      adx14 = dxValues.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
+      for (let i = 14; i < dxValues.length; i++) adx14 = ((adx14 as number) * 13 + dxValues[i]) / 14;
     }
   }
   const ema12 = emaSeries(closes, 12), ema26 = emaSeries(closes, 26);
@@ -199,11 +227,43 @@ function calculateIndicators(bars: Bar[]) {
     const deviation = Math.sqrt(variance);
     bollinger = { middle: mean, upper: mean + 2 * deviation, lower: mean - 2 * deviation };
   }
-  const rangeBars = bars.slice(-20);
+  const rangeBars = bars.length >= 21 ? bars.slice(-21, -1) : [];
   const donchian20 = rangeBars.length === 20 ? {
     high: Math.max(...rangeBars.map(bar => bar.high)),
     low: Math.min(...rangeBars.map(bar => bar.low)),
   } : null;
+  const lastClose = closes.at(-1) as number;
+  const breakoutStatus = donchian20
+    ? lastClose > donchian20.high ? "close_above_prior_20_bar_high"
+      : lastClose < donchian20.low ? "close_below_prior_20_bar_low" : "inside_prior_20_bar_range"
+    : "insufficient_history";
+  const swingBars = bars.slice(-60);
+  const swingHigh = swingBars.length ? Math.max(...swingBars.map(bar => bar.high)) : null;
+  const swingLow = swingBars.length ? Math.min(...swingBars.map(bar => bar.low)) : null;
+  const swingRange = swingHigh !== null && swingLow !== null ? swingHigh - swingLow : 0;
+  const fibRatios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+  const fibonacci = swingRange > 0 ? {
+    range_high: swingHigh, range_low: swingLow,
+    retracement_after_up_move: Object.fromEntries(fibRatios.map(ratio => [String(ratio), Number((swingHigh! - swingRange * ratio).toFixed(8))])),
+    retracement_after_down_move: Object.fromEntries(fibRatios.map(ratio => [String(ratio), Number((swingLow! + swingRange * ratio).toFixed(8))])),
+    note: "Rolling 60-bar range reference; not a confirmed Elliott impulse or standalone entry signal.",
+  } : null;
+  const swingHighs: Array<{ index: number; time: number; price: number; rsi: number }> = [];
+  const swingLows: Array<{ index: number; time: number; price: number; rsi: number }> = [];
+  for (let i = 2; i < bars.length - 2; i++) {
+    const bar = bars[i], left = bars.slice(i - 2, i), right = bars.slice(i + 1, i + 3), rsi = rsiValues[i];
+    if (rsi === null) continue;
+    if (left.every(item => bar.high > item.high) && right.every(item => bar.high >= item.high)) swingHighs.push({ index: i, time: bar.time, price: bar.high, rsi });
+    if (left.every(item => bar.low < item.low) && right.every(item => bar.low <= item.low)) swingLows.push({ index: i, time: bar.time, price: bar.low, rsi });
+  }
+  const priorHighs = swingHighs.slice(-2), priorLows = swingLows.slice(-2);
+  const bearishDivergence = priorHighs.length === 2 && priorHighs[1].price > priorHighs[0].price && priorHighs[1].rsi < priorHighs[0].rsi;
+  const bullishDivergence = priorLows.length === 2 && priorLows[1].price < priorLows[0].price && priorLows[1].rsi > priorLows[0].rsi;
+  const rsiDivergence = bearishDivergence
+    ? { status: "potential_bearish_divergence", previous: priorHighs[0], recent: priorHighs[1] }
+    : bullishDivergence
+      ? { status: "potential_bullish_divergence", previous: priorLows[0], recent: priorLows[1] }
+      : { status: "no_confirmed_divergence", note: "Only the latest two confirmed price pivots with available RSI values are compared." };
   const e20 = last(ema20Series), e50 = last(ema50Series), e200 = last(ema200Series);
   const trend = e20 !== null && e50 !== null
     ? (e20 > e50 && closes.at(-1)! > e20 ? "bullish" : e20 < e50 && closes.at(-1)! < e20 ? "bearish" : "mixed")
@@ -213,13 +273,15 @@ function calculateIndicators(bars: Bar[]) {
     ema: { ema20: e20, ema50: e50, ema200: e200, trend },
     momentum: {
       rsi14: rsi14 === null ? null : Number(rsi14.toFixed(2)),
+      rsi14_divergence: rsiDivergence,
       macd: macdLine === null || macdSignal === null ? null : {
         line: Number(macdLine.toFixed(8)), signal: Number(macdSignal.toFixed(8)),
         histogram: Number((macdLine - macdSignal).toFixed(8)),
       },
     },
-    volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), bollinger20_2: bollinger },
-    breakout_reference: { donchian20 },
+    volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), adx14: adx14 === null ? null : Number(adx14.toFixed(2)), plus_di14: plusDi14 === null ? null : Number(plusDi14.toFixed(2)), minus_di14: minusDi14 === null ? null : Number(minusDi14.toFixed(2)), bollinger20_2: bollinger },
+    breakout_reference: { donchian20, status: breakoutStatus },
+    fibonacci_retracement: fibonacci,
     volume_based_metrics: { available: false, reason: "The current validated candle feed supplies OHLC but no volume field; VWAP, OBV and volume profile are not calculated." },
   };
 }
@@ -383,6 +445,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const userPrompt = String(body?.prompt ?? "").slice(0, 80000).trim();
+    const explicitIctSmcMethod = /\b(ict|smc|smart money concepts|liquidity sweep|order block|fvg|fair value gap|bos|mss|premium discount)\b/i.test(userPrompt);
 
     if (body?.mode === "conversation_stream") {
       const chartContext = body?.chart_context && typeof body.chart_context === "object"
@@ -514,8 +577,8 @@ Deno.serve(async (req: Request) => {
         "1h": calculateIndicators(h1), "4h": calculateIndicators(h4), "1d": calculateIndicators(d1),
       };
 
-      // Fixed hierarchy: 1H bias -> 15M setup -> 5M entry -> 1M refinement.
-      // 4H confirms higher-timeframe context; an opposing 1D bias blocks a candidate.
+      // This is the ICT/SMC structural filter, retained as one evidence family.
+      // Adaptive and non-ICT requests must not treat it as a universal strategy veto.
       direction = sh1.direction;
       const higherAligned = direction !== "none" && sh4.direction === direction;
       const dailyConflict = direction !== "none" && sd1.direction !== "none" && sd1.direction !== direction;
@@ -550,6 +613,25 @@ Deno.serve(async (req: Request) => {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
         methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. ICT/SMC concepts are available but are not mandatory for the narrative. Volume-derived methods are unavailable without volume data.",
+        method_modules: [
+          { family: "trend", status: "calculated", methods: ["EMA 20/50/200", "ADX 14"] },
+          { family: "momentum", status: "calculated", methods: ["RSI 14", "confirmed RSI divergence", "MACD 12/26/9"] },
+          { family: "volatility", status: "calculated", methods: ["ATR 14", "Bollinger Bands 20/2"] },
+          { family: "breakout", status: "calculated", methods: ["Prior 20-bar Donchian range"] },
+          { family: "fibonacci", status: "reference_only", methods: ["Rolling 60-bar retracement references"], limitation: "Not a confirmed impulse or standalone signal." },
+          { family: "market_structure", status: "calculated", methods: ["Confirmed swing pivots", "BOS/MSS", "FVG and order-block candidates", "Liquidity sweeps"] },
+          { family: "volume", status: "unavailable", methods: ["VWAP", "OBV", "Volume profile", "Wyckoff volume-spread analysis"], limitation: "No trusted volume field is supplied by the current candle feed." },
+          { family: "pattern_models", status: "qualitative_only", methods: ["Elliott wave", "Harmonic patterns", "Wyckoff phases"], limitation: "No deterministic validation module is implemented for these pattern families yet." },
+        ],
+        structural_filter: {
+          method: "ICT/SMC structure",
+          requested_by_user: explicitIctSmcMethod,
+          decision,
+          grade,
+          score,
+          mandatory_conditions_passed: mandatory,
+          note: "This is one evidence family. Its grade and score apply only to the ICT/SMC structural filter, not to every trading methodology. It is not a universal veto for adaptive or non-ICT methods unless the user explicitly requests ICT/SMC.",
+        },
         candle_format: "[unix_seconds, open, high, low, close]; last 60 validated closed candles per available timeframe.",
         ohlc_candles: ohlcCandles,
         technical_indicators: technicalIndicators,
@@ -621,6 +703,9 @@ Deno.serve(async (req: Request) => {
     const safeContext = {
       symbol, decision, grade, score, data_quality: dataQuality,
       mandatory_conditions_passed: mandatory,
+      structural_filter_requested: explicitIctSmcMethod,
+      grade_applies_to: "ICT_SMC_STRUCTURAL_FILTER_ONLY",
+      requested_methodology: explicitIctSmcMethod ? "ICT_SMC" : "ADAPTIVE_MULTI_METHOD",
       evidence: detail,
       checks,
       execution_mode: "manual_only",
@@ -654,7 +739,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!analystResponse) {
-      const decisionLabel = decision === "WATCH" ? (direction === "buy" ? "BUY CANDIDATE" : "SELL CANDIDATE") : decision === "INSUFFICIENT_DATA" ? "ANALYSIS UNAVAILABLE" : "NO TRADE";
+      const decisionLabel = explicitIctSmcMethod
+        ? decision === "WATCH" ? (direction === "buy" ? "BUY CANDIDATE" : "SELL CANDIDATE") : decision === "INSUFFICIENT_DATA" ? "ANALYSIS UNAVAILABLE" : "NO TRADE"
+        : "ADAPTIVE MULTI-METHOD REVIEW";
       const frames = (detail as any).timeframes ?? {};
       const frameLine = (tf: string, s: any) => tf + ": " +
         (s.direction === "buy" ? "bullish structure" : s.direction === "sell" ? "bearish structure" : s.priorTrend === "bullish" ? "bullish prior swing trend" : s.priorTrend === "bearish" ? "bearish prior swing trend" : "mixed / neutral") +
@@ -665,6 +752,7 @@ Deno.serve(async (req: Request) => {
       const lines = [
         "DECISION — " + decisionLabel,
         "MARKET BIAS — " + (direction === "buy" ? "Bullish" : direction === "sell" ? "Bearish" : "Neutral / mixed") + " from the 1H directional timeframe, with 4H/1D context. Directional context is not an entry signal.",
+        "DATA QUALITY — " + dataQuality + ".",
         "MARKET STRUCTURE — The market read is reported independently from the entry filter. A missing entry trigger does not mean there is no trend or no useful structure.",
         "MULTI-TIMEFRAME READ"
       ];
@@ -675,21 +763,34 @@ Deno.serve(async (req: Request) => {
       lines.push("IMPORTANT LEVELS");
       if (five) lines.push("- 5m range high " + five.rangeHigh + "; equilibrium " + five.midpoint + "; range low " + five.rangeLow + ".");
       for (const d of liquidity) lines.push("- " + d.label + ": " + d.price + " (" + d.timeframe + " reference).");
-      lines.push("TRADE QUALIFICATION");
-      lines.push("- " + (decision === "WATCH" ? "A potential setup passed the current structural qualification. It is not an instruction to enter." : "No trade is approved. The market analysis above remains valid as context."));
-      lines.push("- " + (mandatory ? "The configured structural and data gates passed." : "The configured setup gates did not all pass; the absence of one trigger is not evidence that all timeframes have no direction."));
-      lines.push("NEXT ACTION");
-      lines.push("- " + (decision === "WATCH" ? "Check broker bid/ask, spread, contract specifications and risk before considering a manual trade." : "Wait for price to interact with a mapped level and show a confirmed reaction. Do not force an entry."));
+      if (explicitIctSmcMethod) {
+        lines.push("ICT/SMC TRADE QUALIFICATION");
+        lines.push("- " + (decision === "WATCH" ? "A potential ICT/SMC structural setup passed the configured filter. It is not an instruction to enter." : "The ICT/SMC filter did not qualify a trade. The market analysis above remains valid as context."));
+        lines.push("- " + (mandatory ? "The configured structural and data gates passed." : "The configured ICT/SMC setup gates did not all pass."));
+        lines.push("NEXT ACTION");
+        lines.push("- " + (decision === "WATCH" ? "Verify broker bid/ask, spread, contract specifications, news risk and position sizing before considering a manual trade." : "Wait for the requested structural conditions; do not force an entry."));
+      } else {
+        lines.push("METHOD REVIEW");
+        lines.push("- This is an evidence pack, not a universal BUY/SELL/NO-TRADE signal. The ICT/SMC structural filter is shown separately and is not a veto for other methods.");
+        lines.push("- Calculated modules: EMA, RSI and divergence, MACD, ADX, ATR, Bollinger Bands, Donchian breakout references and rolling Fibonacci levels.");
+        lines.push("- Volume-based methods and deterministic Elliott/harmonic/Wyckoff validation are unavailable with the current feed.");
+        lines.push("NEXT ACTION");
+        lines.push("- Select or let the AI choose a suitable method; require verified data and a fresh, clear economic calendar before any trade qualification.");
+      }
       analystResponse = lines.join("\n");
     }
 
     const { data: run, error: runError } = await admin.from("analysis_runs").insert({
       user_id: userId,
       instrument_symbol: symbol,
-      timeframe_context: { directional_bias: ["1h"], higher_context: ["4h", "1d"], setup: ["15m"], entry: ["5m"], refinement: ["1m"], additional_context: ["30m"], inspected_at: new Date().toISOString() },
-      strategy_name: "ADAPTIVE_MULTI_METHOD_EVIDENCE",
+      timeframe_context: {
+        inspected: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"],
+        structural_filter: explicitIctSmcMethod ? "explicitly_requested" : "evidence_only",
+        inspected_at: new Date().toISOString(),
+      },
+      strategy_name: explicitIctSmcMethod ? "ICT_SMC_STRUCTURAL_FILTER" : "ADAPTIVE_MULTI_METHOD_EVIDENCE",
       grade, health_score: score,
-      confidence_note: decision === "WATCH" ? "Candidate only; execution gates are not yet satisfied." : "No trade. Required data or setup conditions are missing.",
+      confidence_note: !explicitIctSmcMethod ? "Adaptive multi-method evidence recorded. The ICT/SMC structural filter is retained as one evidence family, not a universal veto." : decision === "WATCH" ? "ICT/SMC structural filter indicates a candidate only; execution gates are not yet satisfied." : "ICT/SMC structural filter did not qualify a candidate; required conditions are missing.",
       data_quality: dataQuality,
       mandatory_conditions_passed: mandatory,
       decision,
@@ -703,7 +804,7 @@ Deno.serve(async (req: Request) => {
       if (checksError) throw new Error(checksError.message);
     }
 
-    if (decision === "WATCH" && (grade === "A+" || grade === "A")) {
+    if (explicitIctSmcMethod && decision === "WATCH" && (grade === "A+" || grade === "A")) {
       const alertSince = new Date(Date.now() - 15 * 60_000).toISOString();
       const { data: recentAlert, error: recentAlertError } = await admin.from("alerts")
         .select("id").eq("user_id", userId).eq("related_symbol", symbol).eq("alert_type", "setup")
