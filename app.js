@@ -535,7 +535,7 @@ async function animateAIDrawings(prompt=""){
   if(Number.isFinite(Number(lastTime))&&Number.isFinite(lastPrice)){
    showAICursor("Reviewing "+selectedSymbol()+" chart");
    await animateCursorTo({time:Number(lastTime),price:lastPrice},"Inspecting latest candle",520);
-   await pause(420);if(run===aiCursorRun)hideAICursor();
+   await new Promise(resolve=>setTimeout(resolve,420));if(run===aiCursorRun)hideAICursor();
   }
   return;
  }
