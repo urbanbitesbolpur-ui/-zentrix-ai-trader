@@ -47,12 +47,6 @@ const ZENTRIX_AI_MODELS={
  "anthropic/claude-sonnet-5-5":"Claude Sonnet 5.5",
  "openai/gpt-6.3-astra":"GPT-6.3 Astra"
 };
-function selectedAIModel(){
- const select=$("ai-model");
- let saved=null;try{saved=localStorage.getItem("zentrix_ai_model");}catch(_){}
- const model=select?.value||saved;
- return Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,model)?model:"anthropic/claude-sonnet-5-5";
-}
 function selectedAIChoice(){
  const select=$("ai-choice");const raw=select?.value||"";
  const split=raw.indexOf("|");
@@ -742,9 +736,7 @@ if(aiChoice){
  });
 }
 syncAIProviderUI();
-$("test-ai-cursor")?.addEventListener("click",()=>runAICursorTest().catch(error=>{console.warn("AI cursor test failed:",error);hideAICursor();setAnalysisStage("Cursor test failed safely",false);}));setAnalysisStage((aiProviderSelect.value==="openrouter"?"OpenRouter":"Puter")+" selected",false);});}
-const openRouterModelInput=$("openrouter-model");if(openRouterModelInput){const available=[...openRouterModelInput.options].map(option=>option.value);openRouterModelInput.value=savedRouterModel&&available.includes(savedRouterModel)?savedRouterModel:(available[0]||"anthropic/claude-sonnet-4.6");try{localStorage.setItem("zentrix_openrouter_model",openRouterModelInput.value);}catch(_){}openRouterModelInput.addEventListener("change",()=>{const model=selectedOpenRouterModel();try{localStorage.setItem("zentrix_openrouter_model",model);}catch(_){}syncAIProviderUI();setAnalysisStage(selectedAIModelName()+" selected",false);});}
-syncAIProviderUI();
+$("test-ai-cursor")?.addEventListener("click",()=>runAICursorTest().catch(error=>{console.warn("AI cursor test failed:",error);hideAICursor();setAnalysisStage("Cursor test failed safely",false);}));
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
