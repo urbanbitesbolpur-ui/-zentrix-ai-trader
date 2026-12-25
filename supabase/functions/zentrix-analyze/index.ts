@@ -152,26 +152,32 @@ function emaSeries(values: number[], period: number): Array<number | null> {
   return output;
 }
 
+function rsiSeries(values: number[], period = 14): Array<number | null> {
+  const output: Array<number | null> = Array(values.length).fill(null);
+  if (values.length <= period) return output;
+  let gain = 0, loss = 0;
+  for (let i = 1; i <= period; i++) {
+    const change = values[i] - values[i - 1];
+    if (change > 0) gain += change; else loss -= change;
+  }
+  gain /= period; loss /= period;
+  output[period] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  for (let i = period + 1; i < values.length; i++) {
+    const change = values[i] - values[i - 1];
+    gain = (gain * (period - 1) + Math.max(0, change)) / period;
+    loss = (loss * (period - 1) + Math.max(0, -change)) / period;
+    output[i] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  }
+  return output;
+}
+
 function calculateIndicators(bars: Bar[]) {
   if (!bars.length) return { status: "insufficient_data" };
   const closes = bars.map(bar => bar.close);
   const ema20Series = emaSeries(closes, 20), ema50Series = emaSeries(closes, 50), ema200Series = emaSeries(closes, 200);
   const last = (values: Array<number | null>) => values.at(-1) ?? null;
-  let rsi14: number | null = null;
-  if (closes.length >= 15) {
-    let gain = 0, loss = 0;
-    for (let i = 1; i <= 14; i++) {
-      const change = closes[i] - closes[i - 1];
-      if (change > 0) gain += change; else loss -= change;
-    }
-    gain /= 14; loss /= 14;
-    for (let i = 15; i < closes.length; i++) {
-      const change = closes[i] - closes[i - 1];
-      gain = (gain * 13 + Math.max(0, change)) / 14;
-      loss = (loss * 13 + Math.max(0, -change)) / 14;
-    }
-    rsi14 = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
-  }
+  const rsiValues = rsiSeries(closes, 14);
+  const rsi14 = rsiValues.at(-1) ?? null;
   let atr14: number | null = null, adx14: number | null = null, plusDi14: number | null = null, minusDi14: number | null = null;
   const trueRanges: number[] = [], plusMoves: number[] = [], minusMoves: number[] = [];
   for (let i = 1; i < bars.length; i++) {
@@ -242,6 +248,22 @@ function calculateIndicators(bars: Bar[]) {
     retracement_after_down_move: Object.fromEntries(fibRatios.map(ratio => [String(ratio), Number((swingLow! + swingRange * ratio).toFixed(8))])),
     note: "Rolling 60-bar range reference; not a confirmed Elliott impulse or standalone entry signal.",
   } : null;
+  const swingHighs: Array<{ index: number; time: number; price: number; rsi: number }> = [];
+  const swingLows: Array<{ index: number; time: number; price: number; rsi: number }> = [];
+  for (let i = 2; i < bars.length - 2; i++) {
+    const bar = bars[i], left = bars.slice(i - 2, i), right = bars.slice(i + 1, i + 3), rsi = rsiValues[i];
+    if (rsi === null) continue;
+    if (left.every(item => bar.high > item.high) && right.every(item => bar.high >= item.high)) swingHighs.push({ index: i, time: bar.time, price: bar.high, rsi });
+    if (left.every(item => bar.low < item.low) && right.every(item => bar.low <= item.low)) swingLows.push({ index: i, time: bar.time, price: bar.low, rsi });
+  }
+  const priorHighs = swingHighs.slice(-2), priorLows = swingLows.slice(-2);
+  const bearishDivergence = priorHighs.length === 2 && priorHighs[1].price > priorHighs[0].price && priorHighs[1].rsi < priorHighs[0].rsi;
+  const bullishDivergence = priorLows.length === 2 && priorLows[1].price < priorLows[0].price && priorLows[1].rsi > priorLows[0].rsi;
+  const rsiDivergence = bearishDivergence
+    ? { status: "potential_bearish_divergence", previous: priorHighs[0], recent: priorHighs[1] }
+    : bullishDivergence
+      ? { status: "potential_bullish_divergence", previous: priorLows[0], recent: priorLows[1] }
+      : { status: "no_confirmed_divergence", note: "Only the latest two confirmed price pivots with available RSI values are compared." };
   const e20 = last(ema20Series), e50 = last(ema50Series), e200 = last(ema200Series);
   const trend = e20 !== null && e50 !== null
     ? (e20 > e50 && closes.at(-1)! > e20 ? "bullish" : e20 < e50 && closes.at(-1)! < e20 ? "bearish" : "mixed")
@@ -251,6 +273,7 @@ function calculateIndicators(bars: Bar[]) {
     ema: { ema20: e20, ema50: e50, ema200: e200, trend },
     momentum: {
       rsi14: rsi14 === null ? null : Number(rsi14.toFixed(2)),
+      rsi14_divergence: rsiDivergence,
       macd: macdLine === null || macdSignal === null ? null : {
         line: Number(macdLine.toFixed(8)), signal: Number(macdSignal.toFixed(8)),
         histogram: Number((macdLine - macdSignal).toFixed(8)),
