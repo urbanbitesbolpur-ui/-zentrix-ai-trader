@@ -33,6 +33,7 @@
    <label>Risk per trade (%)<input id="calc-risk" type="number" min="0.01" max="100" step="0.01" value="1"></label>
    <div class="calc-section-title">TRADE LEVELS</div>
    <label>Instrument<select id="calc-symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="XAGUSD">XAGUSD · Silver</option><option value="BTCUSD">BTCUSD</option><option value="ETHUSD">ETHUSD</option></select></label>
+   <label>Trade direction<select id="calc-direction"><option value="buy">BUY / LONG</option><option value="sell">SELL / SHORT</option></select></label>
    <label>Entry price<input id="calc-entry" type="number" min="0" step="any" placeholder="Enter entry price"></label>
    <label>Stop-loss price<input id="calc-stop" type="number" min="0" step="any" placeholder="Enter stop-loss"></label>
    <label>Take-profit price<input id="calc-target" type="number" min="0" step="any" placeholder="Optional target"></label>
@@ -43,6 +44,7 @@
    <label>Lot step<input id="calc-step" type="number" min="0.000001" step="any" value="0.01"></label>
    <label>Minimum lot<input id="calc-minlot" type="number" min="0" step="any" value="0.01"></label>
    <label>Quote → account FX rate<input id="calc-conversion" type="number" min="0.00000001" step="any" value="1"></label>
+   <label>Existing used margin<input id="calc-existing-margin" type="number" min="0" step="any" value="0"></label>
    <div class="calc-section-title">TRADING COSTS</div>
    <label>Spread (pips)<input id="calc-spread" type="number" min="0" step="any" value="0"></label>
    <label>Slippage allowance (pips)<input id="calc-slippage" type="number" min="0" step="any" value="0"></label>
@@ -59,7 +61,7 @@
     <div class="calc-result"><small>ESTIMATED USED MARGIN</small><strong id="calc-margin">—</strong><span id="calc-margin-pct">Leverage-based estimate</span></div>
     <div class="calc-result"><small>ESTIMATED TARGET PROFIT</small><strong id="calc-profit">—</strong><span id="calc-rr">Reward / risk —</span></div>
    </div>
-   <div class="calc-breakdown"><div><span>Estimated loss incl. spread, slippage & commission</span><b id="calc-total-loss">—</b></div><div><span>Target distance</span><b id="calc-target-pips">—</b></div><div><span>Estimated free margin after entry</span><b id="calc-free-margin">—</b></div><div><span>Broker specification status</span><b id="calc-spec-status">Manual verification required</b></div></div>
+   <div class="calc-breakdown"><div><span>Estimated loss incl. spread, slippage & commission</span><b id="calc-total-loss">—</b></div><div><span>Target distance</span><b id="calc-target-pips">—</b></div><div><span>Estimated free margin after entry</span><b id="calc-free-margin">—</b></div><div><span>Estimated margin level after entry</span><b id="calc-margin-level">—</b></div><div><span>Broker specification status</span><b id="calc-spec-status">Manual verification required</b></div></div>
    <p class="calc-disclaimer">Estimates only. Leverage changes required margin, not the cash risk created by the stop-loss. Actual margin, pip value, spread, commission, swap, contract size and execution can differ by broker and account type. This calculator does not place trades.</p>
   </div>
  </div>
