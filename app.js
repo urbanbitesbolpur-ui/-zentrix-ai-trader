@@ -392,10 +392,14 @@ const calcVal=id=>$("calc-"+id)?.value??"";
 const calcNum=id=>Number(calcVal(id));
 const money=(v,c)=>Number.isFinite(v)?new Intl.NumberFormat("en-IN",{style:"currency",currency:c,maximumFractionDigits:2}).format(v):"—";
 const fmt=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:n}):"—";
+function updateCalcConversion(){
+ const d=calcDefaults[calcVal("symbol")];if(!d)return;
+ const currency=calcVal("currency");$("calc-conversion").value=currency===d.quote?"1":"";
+}
 function updateCalcSpec(){
  const sym=calcVal("symbol"),d=calcDefaults[sym];if(!d)return;
  $("calc-contract").value=d.contract;$("calc-pip").value=d.pip;$("calc-step").value=d.step;$("calc-minlot").value=d.min;
- const currency=calcVal("currency");$("calc-conversion").value=currency===d.quote?"1":"";
+ updateCalcConversion();
  $("calc-spec-note").textContent=d.note+" Quote currency: "+d.quote+". Enter how many account-currency units equal 1 "+d.quote+" in the conversion field when currencies differ.";
 }
 function calculatePosition(){
@@ -428,7 +432,7 @@ function calculatePosition(){
  $("calc-pip-value").textContent=money(pipValuePerLot,currency);
  $("calc-margin").textContent=money(margin,currency);
  $("calc-margin-pct").textContent=fmt(margin/balance*100,2)+"% of balance · "+fmt(leverage,0)+"× leverage";
- $("calc-profit").textContent=Number.isFinite(targetNet)?money(targetNet,currency):"Add target price";
+ $("calc-profit").textContent=Number.isFinite(targetNet)?money(targetNet,currency):target>0?"Invalid target side":"Add target price";
  $("calc-rr").textContent=Number.isFinite(rr)?"Net reward / risk "+fmt(rr,2)+"R":"Reward / risk —";
  $("calc-total-loss").textContent=money(actualLoss,currency);
  $("calc-target-pips").textContent=Number.isFinite(targetPips)?fmt(targetPips,1)+" pips / points":"—";
@@ -440,7 +444,7 @@ function calculatePosition(){
 }
 calcIds.forEach(id=>$("calc-"+id)?.addEventListener("input",calculatePosition));
 $("calc-symbol")?.addEventListener("change",()=>{updateCalcSpec();calculatePosition();});
-$("calc-currency")?.addEventListener("change",()=>{updateCalcSpec();calculatePosition();});
+$("calc-currency")?.addEventListener("change",()=>{updateCalcConversion();calculatePosition();});
 $("calc-use-price")?.addEventListener("click",()=>{
  const raw=$("chart-price")?.textContent?.replace(/,/g,""),price=Number(raw);
  if(Number.isFinite(price)&&price>0){$("calc-symbol").value=selectedSymbol();updateCalcSpec();$("calc-entry").value=price;calculatePosition();}
