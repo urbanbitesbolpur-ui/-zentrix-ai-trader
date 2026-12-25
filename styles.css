@@ -563,3 +563,8 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
 .chat-history-bar .danger:hover:not(:disabled){border-color:#d66d63;background:#351818}
 .chat-history-bar button:disabled{opacity:.35;cursor:not-allowed}
 @media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}.candle-clock{right:72px;top:8px;min-width:88px;padding:5px 7px}.candle-clock strong{font-size:14px}.candle-clock span{font-size:7px}}
+
+#chart[data-active-tool="pan"]{cursor:grab}
+#chart[data-active-tool="pan"]:active{cursor:grabbing}
+#chart[data-active-tool="crosshair"]{cursor:crosshair}
+#chart[data-active-tool="cursor"]{cursor:default}
