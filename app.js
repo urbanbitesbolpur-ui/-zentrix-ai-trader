@@ -29,7 +29,7 @@ function formatMessageHtml(text){
   const bullet=line.match(/^(?:[-•▪]|\*)\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
   if(bullet||numbered){flush();const type=numbered?"ol":"ul";if(list!==type){close();out.push("<"+type+">");list=type;}out.push("<li>"+esc((bullet||numbered)[1])+"</li>");continue;}
   const heading=line.match(/^([A-Z][A-Z0-9 /&·()_-]{2,48})\s*:?$/);
-  const label=line.match(/^(Decision|Market bias|Setup quality|Data quality|Data|Why|Evidence|Entry|Stop[- ]loss|Take[- ]profit|Targets?|Invalidation|What's missing|What is missing|Next safe action|Risk|Timeframe view)\s*:\s*(.*)$/i);
+  const label=line.match(/^(Decision|Market bias|Market structure|What price is doing|Setup quality|Data quality|Data|Why|Evidence|Entry|Stop[- ]loss|Take[- ]profit|Targets?|Invalidation|What's missing|What is missing|Next safe action|Risk|Timeframe view)\s*(?::|—|–)\s*(.*)$/i);
   if(heading){flush();close();out.push("<h4>"+esc(line.replace(/:$/,""))+"</h4>");continue;}
   if(label){flush();close();out.push("<p class='message-labeled'><strong>"+esc(label[1])+":</strong>"+(label[2]?" "+esc(label[2]):"")+"</p>");continue;}
   paragraph.push(line);
