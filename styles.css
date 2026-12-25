@@ -243,3 +243,6 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 @keyframes zentrixCursorFloat{50%{translate:0 -3px}}
 @keyframes zentrixCursorDraw{to{scale:1.18;rotate:-8deg}}
 @media(prefers-reduced-motion:reduce){.ai-cursor-arrow,.zentrix-ai-cursor.is-drawing .ai-cursor-arrow{animation:none}}
+
+.model-picker{display:flex;align-items:center;gap:6px;color:var(--muted);font:8px "DM Mono";letter-spacing:.08em}.model-picker select{max-width:145px;background:#111b26;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:10px Manrope;min-width:0}.model-picker select:focus{outline:1px solid var(--accent)}
+@media(max-width:600px){.model-picker{width:100%;justify-content:space-between}.model-picker select{flex:1;max-width:none}}
