@@ -477,6 +477,8 @@ async function runAnalysis(prompt){
       overlaysEnabled=true;
       overlayFilter="all";
       drawChartOverlays();
+      // Start the chart cursor only after the new analysis and its overlays are ready.
+      requestAnimationFrame(()=>animateAIDrawings().catch(error=>console.warn("ZENTRIX cursor animation failed safely:",error)));
     }
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
