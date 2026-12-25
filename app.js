@@ -172,7 +172,7 @@ function renderAnalysis(d){
   return lines.join("\n");
 }
 function isMarketAnalysisPrompt(prompt){
-  return /\b(analy[sz]e|analysis|scan|market structure|current structure|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry price|stop loss|take profit|support and resistance|liquidity sweep|bos|choch|mss|fair value gap|fvg|order block|premium|discount|current price|live price)\b/i.test(prompt)
+  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
     || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt);
 }
 async function runAnalysis(prompt){
