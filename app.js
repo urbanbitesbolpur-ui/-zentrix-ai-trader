@@ -52,13 +52,14 @@ async function loadChart(){
   candleSeries.setData(series);
   drawChartOverlays();
   if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
-  chartHasData=true;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;
+  chartHasData=true;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;drawChartOverlays();
   const last=rows[rows.length-1],received=last.received_at?new Date(last.received_at):null;
   $("chart-price").textContent=Number(last.close_price).toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   $("chart-empty").style.display="none";
   const age=Date.now()-new Date(last.observed_at).getTime();
-  const freshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
+  const candleFreshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
+  const freshness=!priceSourceTrusted&&candleFreshness==="FRESH"?"UNVERIFIED":candleFreshness;
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=freshness+" · "+(last.is_delayed?"DELAYED":"provider-labelled");
   $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(freshness==="FRESH"?"good":freshness==="AGING"?"warn":"bad");
@@ -132,7 +133,7 @@ $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[da
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
 function drawChartOverlays(){
- if(!overlayCanvas||!overlayCtx||!chart||!candleSeries)return;
+ if(!overlayCanvas||!overlayCtx||!chart||!candleSeries||!chartHasData)return;
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
@@ -159,13 +160,13 @@ function drawChartOverlays(){
  c.restore();if(status)status.textContent="ICT / SMC · "+activeTf+" · "+items.length+" marks · "+(priceSourceTrusted?"terms verified":"reference only · not trade-approved");
 }
 function overlayFollowup(prompt){
- const p=String(prompt||"").toLowerCase(),show=/\\b(show|draw|mark|display)\\b/.test(p),why=/\\b(why|explain|what does|what is the reason)\\b/.test(p),hide=/\\b(hide|remove|clear|turn off)\\b/.test(p);
- const ob=/\\b(order block|ob)\\b/.test(p),fvg=/\\b(fvg|fair value gap)\\b/.test(p),liq=/\\b(liquidity|swing high|swing low)\\b/.test(p),ev=/\\b(bos|choch|mss|sweep|structure)\\b/.test(p),bear=/\\b(bearish|sell)\\b/.test(p),bull=/\\b(bullish|buy)\\b/.test(p);
- if(!(show||why||hide)||!(ob||fvg||liq||ev||/\\ball\\b/.test(p)))return false;
+ const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
+ const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ev=/\b(bos|choch|mss|sweep|structure)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
+ if(!(show||why||hide)||!(ob||fvg||liq||ev||/\ball\b/.test(p)))return false;
  if(hide){overlayFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;}
- overlaysEnabled=true;overlayFilter=/\\ball\\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":"events";drawChartOverlays();
+ overlaysEnabled=true;overlayFilter=/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":"events";drawChartOverlays();
  const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":d.type===overlayFilter);
- if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\\n\\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
+ if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
  else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
  return true;
 }
@@ -260,7 +261,9 @@ async function getChartAccessAnswer(symbol){
   const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
   const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
   if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic Twelve Data snapshots, not tick-by-tick streaming.";
-  const reason=String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
+  const reason=source?.terms_verified!==true
+    ?"The source terms are not approved for trade decisions in this app's current distribution."
+    :String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
     ?"Twelve Data has rate-limited the free API allowance."
     :"The provider is not currently confirming a healthy live feed.";
   return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
