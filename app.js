@@ -107,16 +107,32 @@ document.addEventListener("visibilitychange",()=>{
   }
 });
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
-function formatAnalystResponse(raw,symbol){
-  let text=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"");
-  text=text.replace(/\*\*/g,"").replace(/[*_`#]/g,"");
-  text=text.replace(/^\s*(?:[-•]|\d+[.)])\s*/gm,"");
-  text=text.replace(/^\s*XAUUSD\s*$/gim,"").trim();
-  text=text.replace(/What’s missing/gi,"What's missing");
-  text=text.replace(/\s*(Decision|Why|What's missing|What is missing|Next safe action)\s*:\s*/gi,"\n\n$1: ");
-  text=text.replace(/\n{3,}/g,"\n\n");
-  text=text.replace(/(?:Execution status|Manual execution only)[\s\S]*$/i,"").trim();
-  return symbol+"\n\n"+text+"\n\nExecution status: Manual execution only. No order has been placed.";
+function formatAnalystResponse(raw,symbol,prompt=""){
+  let value=String(raw||"").replace(/\\\\n/g,"\n").replace(/\r/g,"").replace(/\*\*/g,"").replace(/[*_`#]/g,"").trim();
+  const isPosition=/(already|just|have|has|got).{0,35}(executed|placed|opened|entered)|\\b(position|running trade|in a trade|my trade)\\b/i.test(prompt);
+  value=value.replace(/^\\s*(?:[-•]|\\d+[.)])\\s*/gm,"").replace(/\\n{3,}/g,"\n\n");
+  if(isPosition){
+    value=value.replace(/(?:Execution status|Manual execution only)[\\s\\S]*$/i,"").trim();
+    return value;
+  }
+  const labels=["Decision","Why","What's missing","What is missing","Next safe action"];
+  const escaped=labels.map(x=>x.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&")).join("|");
+  const re=new RegExp("(?:^|\\\\s)("+escaped+")\\\\s*:\\\\s*","ig");
+  const matches=[...value.matchAll(re)];
+  if(!matches.length){
+    return "Decision: "+(value||"No reliable analysis was returned.")+"\n\nWhat's missing: Not clearly specified.\n\nNext safe action: Wait for a verified assessment.";
+  }
+  const fields={};
+  for(let i=0;i<matches.length;i++){
+    const key=matches[i][1].toLowerCase().replace("what is missing","what's missing");
+    const from=matches[i].index+matches[i][0].length;
+    const to=i+1<matches.length?matches[i+1].index:value.length;
+    fields[key]=value.slice(from,to).trim().replace(/[.\\s]+$/,"");
+  }
+  return "Decision: "+(fields["decision"]||"No trade")+
+    "\n\nWhy: "+(fields["why"]||"The available evidence does not justify an entry.")+
+    "\n\nWhat's missing: "+(fields["what's missing"]||"No critical data was specified.")+
+    "\n\nNext safe action: "+(fields["next safe action"]||"Wait for the required evidence.");
 }
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
@@ -177,7 +193,7 @@ async function runAnalysis(prompt){
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
-    wait.querySelector("p").textContent=aiText ? formatAnalystResponse(aiText,symbol) : renderAnalysis(data);
+    wait.querySelector("p").textContent=aiText ? formatAnalystResponse(aiText,symbol,prompt) : renderAnalysis(data);
   }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
   finally{busy=false;$("send-analysis").disabled=false;}
 }
