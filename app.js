@@ -60,9 +60,25 @@ function syncAIProviderUI(){
  if(label){label.textContent=selectedAIModelName().toUpperCase();label.title="OpenRouter · selected model for the next request";}
 }
 function syncAIModelIdentity(){syncAIProviderUI();}
+function buildConversationChartContext(symbol){
+ if(!latestAnalysis||latestAnalysis.symbol!==symbol)return null;
+ const a=latestAnalysis.analysis||{}, frames=a.timeframes||{}, compactFrames={};
+ for(const tf of ["1m","5m","15m","30m","1h","4h","1d"]){
+  const f=frames[tf];if(!f)continue;
+  compactFrames[tf]={direction:f.direction||"none",priorTrend:f.priorTrend||null,lastClose:f.lastClose??null,
+   rangeHigh:f.rangeHigh??null,midpoint:f.midpoint??null,rangeLow:f.rangeLow??null,premiumDiscount:f.premiumDiscount||null,
+   bullishBos:!!f.bullishBos,bearishBos:!!f.bearishBos,bullishMss:!!f.bullishMss,bearishMss:!!f.bearishMss,
+   sweepLow:!!f.sweepLow,sweepHigh:!!f.sweepHigh,fvg:f.fvg||null,orderBlock:f.orderBlock||null,
+   drawings:Array.isArray(f.drawings)?f.drawings.slice(0,12):[]};
+ }
+ return {symbol,active_timeframe:activeTf,decision:latestAnalysis.decision||a.decision||"NO_TRADE",
+  grade:latestAnalysis.grade||a.grade||null,score:latestAnalysis.score??a.score??null,data_quality:latestAnalysis.data_quality||null,
+  timeframes:compactFrames,confirmations:a.confirmations||{},checks:Array.isArray(latestAnalysis.checks)?latestAnalysis.checks.slice(0,20):[]};
+}
 async function askOpenRouter(prompt,symbol=selectedSymbol()){
  const model=selectedOpenRouterModel();
- const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model}});
+ const chart_context=buildConversationChartContext(symbol);
+ const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model,chart_context}});
  if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}throw new Error(detail);}
  const answer=String(data?.analyst_response||"").trim();if(!answer)throw new Error("OpenRouter returned an empty response.");return answer;
 }
@@ -544,16 +560,17 @@ function renderAnalysis(d){
   return lines.join("\n");
 }
 function isMarketAnalysisPrompt(prompt){
-  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt) || /\b(?:draw|mark|plot)\b.{0,35}\b(?:important\s+)?structure\b/i.test(prompt)
-    || /\b(?:what(?:'s| is)?\s+(?:going on|happening|developing)\s+(?:in|with|to)\s+(?:the\s+)?(?:gold|silver|forex|crypto|nasdaq|dow|oil|bitcoin|ethereum|xauusd|xau\/usd|eurusd|gbpusd|usdjpy))\b/i.test(prompt)
-    || /\b(?:how(?:'s| is)\s+(?:gold|silver|xauusd|bitcoin|nasdaq|the market)\s+(?:doing|moving|looking))\b/i.test(prompt)
-    || /\b(?:gold|silver|xauusd|xau\/usd|nasdaq|bitcoin|ethereum)\s+(?:market\s+)?(?:now|today|right now|update|outlook)\b/i.test(prompt)
-    || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt)
-    || /\b(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short|buy|sell)\b/i.test(prompt)
-    || /\b(?:where|what|which)\s+(?:is\s+)?(?:the\s+)?(?:long|short)\s+(?:entry|entry\s+point|setup)\b/i.test(prompt)
-    || /\b(?:at\s+)?(?:what\s+)?point\b.{0,30}\b(?:should\s+i\s+)?(?:i\s+)?(?:go|enter|take)\b.{0,12}\b(?:for\s+)?(?:long|short)\b/i.test(prompt)
-    || /\bshould\s+i\b.{0,20}\b(?:go|enter|take)\b.{0,12}\b(?:for\s+)?(?:long|short)\b/i.test(prompt)
-    || /\b(?:long|short)\s+(?:now|entry|setup|position)\b/i.test(prompt);
+  return /\\b(?:analy[sz]e|analysis|scan|read (?:the )?(?:chart|market)|full (?:market )?analysis|do (?:a )?(?:full )?analysis|chart analysis|scalp(?:ing)? setup|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\\b/i.test(prompt)
+    || /\\b(?:draw|mark|plot)\\b.{0,35}\\b(?:important\\s+)?structure\\b/i.test(prompt)
+    || /\\b(?:what(?:'s| is)?\\s+(?:going on|happening|developing)\\s+(?:in|with|to)\\s+(?:the\\s+)?(?:gold|silver|forex|crypto|nasdaq|dow|oil|bitcoin|ethereum|xauusd|xau\\/usd|eurusd|gbpusd|usdjpy))\\b/i.test(prompt)
+    || /\\b(?:how(?:'s| is)\\s+(?:gold|silver|xauusd|bitcoin|nasdaq|the market)\\s+(?:doing|moving|looking))\\b/i.test(prompt)
+    || /\\b(?:gold|silver|xauusd|xau\\/usd|nasdaq|bitcoin|ethereum)\\s+(?:market\\s+)?(?:now|today|right now|update|outlook)\\b/i.test(prompt)
+    || /\\b(buy|sell)\\s+(candidate|setup|signal)\\b/i.test(prompt)
+    || /\\b(?:should\\s+i\\s+)?(?:go|enter|take)\\s+(?:for\\s+)?(?:long|short|buy|sell)\\b/i.test(prompt)
+    || /\\b(?:where|what|which)\\s+(?:is\\s+)?(?:the\\s+)?(?:long|short)\\s+(?:entry|entry\\s+point|setup)\\b/i.test(prompt)
+    || /\\b(?:at\\s+)?(?:what\\s+)?point\\b.{0,30}\\b(?:should\\s+i\\s+)?(?:i\\s+)?(?:go|enter|take)\\b.{0,12}\\b(?:for\\s+)?(?:long|short)\\b/i.test(prompt)
+    || /\\bshould\\s+i\\b.{0,20}\\b(?:go|enter|take)\\b.{0,12}\\b(?:for\\s+)?(?:long|short)\\b/i.test(prompt)
+    || /\\b(?:long|short)\\s+(?:now|entry|setup|position)\\b/i.test(prompt);
 }
 function isChartActionFollowup(prompt,priorMessages,symbol){
   const action=/\b(?:do it for me|you do it|handle it|draw it|mark it|put it on the chart|draw (?:the )?(?:chart|levels|analysis)|mark (?:the )?(?:chart|levels|analysis)|show (?:the )?(?:analysis|levels|drawings))\b/i.test(prompt);
