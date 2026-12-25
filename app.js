@@ -25,14 +25,14 @@ function subscribeMarketData(){
       if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
       if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
       realtimeReloadTimer=setTimeout(()=>{
-        latestAnalysis=null;
+        if(latestAnalysis)latestAnalysis.stale=true;
         try{applyRealtimeCandle(payload.new);chart?.timeScale().scrollToRealTime();}
         catch(_){loadChart();}
-        const status=$("chart-overlay-status");if(status)status.textContent="Market candle updated · run Analyse to refresh ICT / SMC marks";
+        const status=$("chart-overlay-status");if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
       },100);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadChart();subscribeMarketData();loadFeedStatus().then(()=>syncMarket(selectedSymbol(),"initial"));}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadChart().then(()=>loadLatestAnalysis(selectedSymbol()));subscribeMarketData();loadFeedStatus().then(()=>syncMarket(selectedSymbol(),"initial"));}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
@@ -57,8 +57,8 @@ function applyRealtimeCandle(row){
   candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});
   $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-  latestAnalysis=null;drawChartOverlays();
-  const status=$("chart-overlay-status");if(status)status.textContent="Market candle updated · rerun Analyse to refresh ICT / SMC marks";
+  if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
+  const status=$("chart-overlay-status");if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
 }
 async function loadChart(){
   if(!currentSession)return;
@@ -131,6 +131,19 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   })();
   return syncInFlight;
 }
+async function loadLatestAnalysis(symbol=selectedSymbol()){
+  if(!currentSession)return;
+  const {data,error}=await supabase.from("analysis_runs")
+    .select("instrument_symbol,decision,grade,health_score,data_quality,analysis,created_at")
+    .eq("instrument_symbol",symbol).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  if(error){console.warn("Saved chart analysis could not be restored",error.message);return;}
+  if(!data?.analysis?.timeframes){latestAnalysis=null;drawChartOverlays();return;}
+  latestAnalysis={
+    symbol:data.instrument_symbol,decision:data.decision,grade:data.grade,score:data.health_score,
+    data_quality:data.data_quality,analysis:data.analysis,created_at:data.created_at,stale:true
+  };
+  drawChartOverlays();
+}
 async function loadFeedStatus(){
   const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});
   if(error){$("feed-detail").textContent="Provider status unavailable: "+error.message;return;}
@@ -145,7 +158,7 @@ async function loadFeedStatus(){
   if(!ready){$("feed-detail").textContent=recent?"Recent reference candles are available, but provider terms are not approved for external app display. No trade candidate will be authorized from this source.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
   drawChartOverlays();
 }
-$("symbol").addEventListener("change",async()=>{chartHasData=false;subscribeMarketData();await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
@@ -187,7 +200,7 @@ function drawChartOverlays(){
    const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;c.fillStyle=cl;c.beginPath();c.moveTo(x,y);c.lineTo(x-5,y+(dir==="buy"?9:-9));c.lineTo(x+5,y+(dir==="buy"?9:-9));c.closePath();c.fill();tag(d.label||d.event||"EVENT",x+7,y+(dir==="buy"?-4:14),cl);
   }
  }
- c.restore();if(status)status.textContent="ICT / SMC · "+activeTf+" · "+items.length+" marks · "+(priceSourceTrusted?"terms verified":"reference only · not trade-approved");
+ c.restore();if(status)status.textContent="ICT / SMC · "+activeTf+" · "+items.length+" marks · "+(latestAnalysis?.stale?"saved marks · re-analyse":"analysis current")+" · "+(priceSourceTrusted?"terms verified":"reference only · not trade-approved");
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
@@ -331,7 +344,7 @@ async function runAnalysis(prompt){
       return;
     }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
-    if(marketMode){latestAnalysis=data;drawChartOverlays();}
+    if(marketMode){latestAnalysis={...data,stale:false};drawChartOverlays();}
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     wait.querySelector("p").textContent=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
