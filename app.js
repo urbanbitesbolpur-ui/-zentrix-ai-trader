@@ -161,7 +161,14 @@ async function loadConversation(conversationId){
  activeTf=["1m","5m","15m","30m","1h","4h","1d"].includes(conversation.active_timeframe)?conversation.active_timeframe:"1m";
  document.querySelectorAll("#timeframes button").forEach(button=>button.classList.toggle("active",button.dataset.tf===activeTf));
  const state=conversation.chart_state||{};
- userDrawings=Array.isArray(state.user_drawings)?state.user_drawings:[];
+ if(Array.isArray(state.user_drawings))userDrawings=state.user_drawings;
+ else{
+  try{
+   const legacy=JSON.parse(localStorage.getItem("zentrix.drawings.v1."+selectedSymbol()+"."+activeTf)||"[]");
+   userDrawings=Array.isArray(legacy)?legacy.filter(d=>d&&d.id&&Array.isArray(d.points)):[];
+   localStorage.setItem("zentrix.drawings.v1.migrated","1");
+  }catch(_){userDrawings=[];}
+ }
  aiStructureDrawings=Array.isArray(state.ai_structure_drawings)?state.ai_structure_drawings:[];
  aiOverlaySelection=Array.isArray(state.ai_overlay_selection)?state.ai_overlay_selection:[];
  overlaysEnabled=state.overlays_enabled===true;
