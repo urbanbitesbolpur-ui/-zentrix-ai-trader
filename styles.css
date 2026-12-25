@@ -567,3 +567,23 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
 #chart[data-active-tool="pan"]:active{cursor:grabbing}
 #chart[data-active-tool="crosshair"]{cursor:crosshair}
 #chart[data-active-tool="cursor"]{cursor:default}
+
+
+/* Compact TradingView-style candle clock: keep the plot unobstructed. */
+#chart .candle-clock{
+ position:absolute!important;right:0!important;left:auto!important;
+ width:max-content!important;min-width:0!important;max-width:112px!important;
+ height:auto!important;top:8px;display:flex!important;flex-direction:column!important;
+ align-items:flex-start!important;justify-content:center!important;gap:0!important;
+ padding:3px 5px!important;border:1px solid #d8ddd8!important;border-radius:4px!important;
+ background:#f7f8f7!important;color:#111!important;box-shadow:none!important;
+ pointer-events:none!important;z-index:30!important;white-space:nowrap!important;
+}
+#chart .candle-clock strong{font:600 11px/1.15 'DM Mono',monospace!important;color:#111!important;letter-spacing:-.04em!important}
+#chart .candle-clock span{font:500 9px/1.15 'DM Mono',monospace!important;color:#3e463f!important}
+#chart .candle-clock-line{z-index:25!important;border-top:1px dotted #d4ddd4!important;opacity:.9}
+@media(max-width:600px){
+ #chart .candle-clock{right:0!important;max-width:104px!important;padding:3px 4px!important}
+ #chart .candle-clock strong{font-size:10px!important}
+ #chart .candle-clock span{font-size:9px!important}
+}
