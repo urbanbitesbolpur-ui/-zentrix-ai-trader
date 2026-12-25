@@ -240,7 +240,7 @@ function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol
 function drawChartOverlays(){
  if(!overlayCanvas||!overlayCtx)return;
  const status=$("chart-overlay-status");
- if(!overlaysEnabled&&!userDrawings.length&&!drawingDraft){
+ if(!overlaysEnabled&&!userDrawings.length&&!drawingDraft&&!activeDrawTool){
   overlayCanvas.style.display="none";
   const c=overlayCtx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,overlayCanvas.width,overlayCanvas.height);
   if(status)status.textContent="CHART CLEAN · DRAWINGS HIDDEN";
