@@ -172,16 +172,38 @@ function calculateIndicators(bars: Bar[]) {
     }
     rsi14 = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
   }
-  let atr14: number | null = null;
-  if (bars.length >= 15) {
-    const ranges: number[] = [];
-    for (let i = 1; i < bars.length; i++) {
-      const current = bars[i], previous = bars[i - 1];
-      ranges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+  let atr14: number | null = null, adx14: number | null = null, plusDi14: number | null = null, minusDi14: number | null = null;
+  const trueRanges: number[] = [], plusMoves: number[] = [], minusMoves: number[] = [];
+  for (let i = 1; i < bars.length; i++) {
+    const current = bars[i], previous = bars[i - 1];
+    trueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+    const up = current.high - previous.high, down = previous.low - current.low;
+    plusMoves.push(up > down && up > 0 ? up : 0);
+    minusMoves.push(down > up && down > 0 ? down : 0);
+  }
+  if (trueRanges.length >= 14) {
+    atr14 = trueRanges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
+    for (let i = 14; i < trueRanges.length; i++) atr14 = ((atr14 as number) * 13 + trueRanges[i]) / 14;
+  }
+  if (trueRanges.length >= 27) {
+    let trSmooth = trueRanges.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    let plusSmooth = plusMoves.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    let minusSmooth = minusMoves.slice(0, 14).reduce((sum, value) => sum + value, 0);
+    const dxValues: number[] = [];
+    for (let i = 13; i < trueRanges.length; i++) {
+      if (i > 13) {
+        trSmooth = trSmooth - trSmooth / 14 + trueRanges[i];
+        plusSmooth = plusSmooth - plusSmooth / 14 + plusMoves[i];
+        minusSmooth = minusSmooth - minusSmooth / 14 + minusMoves[i];
+      }
+      const pdi = trSmooth > 0 ? 100 * plusSmooth / trSmooth : 0;
+      const mdi = trSmooth > 0 ? 100 * minusSmooth / trSmooth : 0;
+      plusDi14 = pdi; minusDi14 = mdi;
+      dxValues.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
     }
-    if (ranges.length >= 14) {
-      atr14 = ranges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
-      for (let i = 14; i < ranges.length; i++) atr14 = ((atr14 as number) * 13 + ranges[i]) / 14;
+    if (dxValues.length >= 14) {
+      adx14 = dxValues.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
+      for (let i = 14; i < dxValues.length; i++) adx14 = ((adx14 as number) * 13 + dxValues[i]) / 14;
     }
   }
   const ema12 = emaSeries(closes, 12), ema26 = emaSeries(closes, 26);
@@ -199,10 +221,26 @@ function calculateIndicators(bars: Bar[]) {
     const deviation = Math.sqrt(variance);
     bollinger = { middle: mean, upper: mean + 2 * deviation, lower: mean - 2 * deviation };
   }
-  const rangeBars = bars.slice(-20);
+  const rangeBars = bars.length >= 21 ? bars.slice(-21, -1) : [];
   const donchian20 = rangeBars.length === 20 ? {
     high: Math.max(...rangeBars.map(bar => bar.high)),
     low: Math.min(...rangeBars.map(bar => bar.low)),
+  } : null;
+  const lastClose = closes.at(-1) as number;
+  const breakoutStatus = donchian20
+    ? lastClose > donchian20.high ? "close_above_prior_20_bar_high"
+      : lastClose < donchian20.low ? "close_below_prior_20_bar_low" : "inside_prior_20_bar_range"
+    : "insufficient_history";
+  const swingBars = bars.slice(-60);
+  const swingHigh = swingBars.length ? Math.max(...swingBars.map(bar => bar.high)) : null;
+  const swingLow = swingBars.length ? Math.min(...swingBars.map(bar => bar.low)) : null;
+  const swingRange = swingHigh !== null && swingLow !== null ? swingHigh - swingLow : 0;
+  const fibRatios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+  const fibonacci = swingRange > 0 ? {
+    range_high: swingHigh, range_low: swingLow,
+    retracement_after_up_move: Object.fromEntries(fibRatios.map(ratio => [String(ratio), Number((swingHigh! - swingRange * ratio).toFixed(8))])),
+    retracement_after_down_move: Object.fromEntries(fibRatios.map(ratio => [String(ratio), Number((swingLow! + swingRange * ratio).toFixed(8))])),
+    note: "Rolling 60-bar range reference; not a confirmed Elliott impulse or standalone entry signal.",
   } : null;
   const e20 = last(ema20Series), e50 = last(ema50Series), e200 = last(ema200Series);
   const trend = e20 !== null && e50 !== null
@@ -218,8 +256,9 @@ function calculateIndicators(bars: Bar[]) {
         histogram: Number((macdLine - macdSignal).toFixed(8)),
       },
     },
-    volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), bollinger20_2: bollinger },
-    breakout_reference: { donchian20 },
+    volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), adx14: adx14 === null ? null : Number(adx14.toFixed(2)), plus_di14: plusDi14 === null ? null : Number(plusDi14.toFixed(2)), minus_di14: minusDi14 === null ? null : Number(minusDi14.toFixed(2)), bollinger20_2: bollinger },
+    breakout_reference: { donchian20, status: breakoutStatus },
+    fibonacci_retracement: fibonacci,
     volume_based_metrics: { available: false, reason: "The current validated candle feed supplies OHLC but no volume field; VWAP, OBV and volume profile are not calculated." },
   };
 }
