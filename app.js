@@ -557,7 +557,6 @@ async function runAnalysis(prompt){
       data.ai_status="puter_unavailable";
       console.warn("Selected model via Puter unavailable; retaining deterministic engine explanation",puterError);
     }
-    const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     const engineVerdict=safeDecision==="WATCH"?"ENGINE VERDICT — WATCH / POTENTIAL SETUP; NOT AN ENTRY INSTRUCTION.":safeDecision==="INSUFFICIENT_DATA"?"ENGINE VERDICT — INSUFFICIENT DATA; NO TRADE CANDIDATE IS PERMITTED.":"ENGINE VERDICT — NO TRADE; DO NOT ENTER BASED ON THIS EXPLANATION.";
     const responseText=aiText ? (marketMode ? engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic engine verdict is authoritative and cannot be changed by the AI model." : aiText) : renderAnalysis(data);
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
@@ -625,8 +624,8 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
-const aiModelSelect=$("ai-model");if(aiModelSelect){const savedModel=localStorage.getItem("zentrix_ai_model");if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;syncAIModelIdentity();aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
-const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
+const aiModelSelect=$("ai-model");if(aiModelSelect){if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;syncAIModelIdentity();aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
+let savedModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");}catch(_){}const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt.replaceAll("{symbol}",selectedSymbol()); $("chat-form").requestSubmit(); }));
