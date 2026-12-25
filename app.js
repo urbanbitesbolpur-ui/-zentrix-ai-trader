@@ -146,13 +146,13 @@ function drawChartOverlays(){
  c.save();c.lineWidth=1;
  for(const d of items){
   const t=d.type,cl=col(d),dir=d.direction;
-  if(overlayFilter==="fvg"&&t!=="fvg"||overlayFilter==="order_block"&&t!=="order_block"||overlayFilter==="bullish_order_block"&&!(t==="order_block"&&dir==="buy")||overlayFilter==="bearish_order_block"&&!(t==="order_block"&&dir==="sell")||overlayFilter==="liquidity"&&t!=="liquidity"||overlayFilter==="events"&&t!=="event"||overlayFilter==="not_order_block"&&t==="order_block"||overlayFilter==="not_fvg"&&t==="fvg"||overlayFilter==="not_liquidity"&&t==="liquidity")continue;
-  if(t==="fvg"||t==="order_block"){
+  if(overlayFilter==="fvg"&&t!=="fvg"||overlayFilter==="order_block"&&t!=="order_block"||overlayFilter==="bullish_order_block"&&!(t==="order_block"&&dir==="buy")||overlayFilter==="bearish_order_block"&&!(t==="order_block"&&dir==="sell")||overlayFilter==="liquidity"&&t!=="liquidity"||overlayFilter==="inducement"&&t!=="inducement"||overlayFilter==="premium_discount"&&t!=="premium_zone"&&t!=="discount_zone"||overlayFilter==="events"&&t!=="event"||overlayFilter==="not_order_block"&&t==="order_block"||overlayFilter==="not_fvg"&&t==="fvg"||overlayFilter==="not_liquidity"&&t==="liquidity")continue;
+  if(t==="fvg"||t==="order_block"||t==="premium_zone"||t==="discount_zone"){
    const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null)continue;
    const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1));
    c.fillStyle=dir==="buy"?"#b8f58a20":"#ff929220";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag((d.label||t)+" · "+(d.status||"active"),left+3,top+12,cl);
-  }else if(t==="liquidity"||t==="range"){
-   const y=candleSeries.priceToCoordinate(Number(d.price));if(y===null)continue;const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.65:.9;c.setLineDash(t==="liquidity"?[2,4]:[7,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;tag((d.label||t)+" · "+Number(d.price).toLocaleString("en-US",{maximumFractionDigits:3}),Math.max(2,(x||0)+3),y-3,cl);
+  }else if(t==="liquidity"||t==="range"||t==="inducement"){
+   const y=candleSeries.priceToCoordinate(Number(d.price));if(y===null)continue;const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.65:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[2,4]:[7,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;tag((d.label||t)+" · "+Number(d.price).toLocaleString("en-US",{maximumFractionDigits:3}),Math.max(2,(x||0)+3),y-3,cl);
   }else if(t==="event"){
    const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;c.fillStyle=cl;c.beginPath();c.moveTo(x,y);c.lineTo(x-5,y+(dir==="buy"?9:-9));c.lineTo(x+5,y+(dir==="buy"?9:-9));c.closePath();c.fill();tag(d.label||d.event||"EVENT",x+7,y+(dir==="buy"?-4:14),cl);
   }
@@ -161,11 +161,11 @@ function drawChartOverlays(){
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
- const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ev=/\b(bos|choch|mss|sweep|structure)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
- if(!(show||why||hide)||!(ob||fvg||liq||ev||/\ball\b/.test(p)))return false;
+ const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep|structure)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
+ if(!(show||why||hide)||!(ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
  if(hide){overlayFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;}
- overlaysEnabled=true;overlayFilter=/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":"events";drawChartOverlays();
- const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":d.type===overlayFilter);
+ overlaysEnabled=true;overlayFilter=/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";drawChartOverlays();
+ const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"):d.type===overlayFilter);
  if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
  else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
  return true;
