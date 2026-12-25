@@ -56,7 +56,7 @@ function syncAIProviderUI(){
  const choice=selectedAIChoice(),select=$("ai-choice");
  if(select){const wanted=choice.provider+"|"+choice.model;if([...select.options].some(o=>o.value===wanted))select.value=wanted;}
  const label=$("model-identity");
- if(label){label.textContent=selectedAIModelName().toUpperCase();label.title=selectedAIProvider()==="openrouter"?"OpenRouter · selected model for the next request":"Puter · selected model for the next request";}
+ if(label){label.textContent=selectedAIModelName().toUpperCase();label.title="OpenRouter · selected model for the next request";}
 }
 function syncAIModelIdentity(){syncAIProviderUI();}
 async function askOpenRouter(prompt,symbol=selectedSymbol()){
@@ -700,7 +700,7 @@ async function runAnalysis(prompt){
     const engineVerdict=safeDecision==="WATCH"?"ENGINE VERDICT — WATCH / POTENTIAL SETUP; NOT AN ENTRY INSTRUCTION.":safeDecision==="INSUFFICIENT_DATA"?"ENGINE VERDICT — INSUFFICIENT DATA; NO TRADE CANDIDATE IS PERMITTED.":"ENGINE VERDICT — NO TRADE; DO NOT ENTER BASED ON THIS EXPLANATION.";
     const responseText=aiText ? (marketMode ? engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic engine verdict is authoritative and cannot be changed by the AI model." : aiText) : renderAnalysis(data);
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
-    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="puter_client"?selectedAIModelName()+" will connect through your Puter account.":selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
+    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
   }catch(err){wait.querySelector(".message-body").textContent=(marketMode?"NO TRADE — request failed safely: ":"The selected AI model could not respond: ")+(err.message||"Unknown error");}
   finally{
     if(voiceReplyPending){
