@@ -64,19 +64,24 @@ async function askPuter(prompt){
   if(value&&typeof value==="object")return extract(value.text??value.content??"");
   return "";
  };
- let lastDetail="No readable text was returned.";
- for(const options of [{model,normalize:true},{model}]){
-  try{
-   const response=await window.puter.ai.chat(prompt,options);
-   const answer=extract(response?.message?.content)||extract(response?.content)||extract(response?.output_text)||extract(response?.text)||extract(response?.message?.text)||extract(response?.choices?.[0]?.message?.content);
-   if(answer)return answer;
-   lastDetail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"The provider returned an empty response.";
-  }catch(error){
-   lastDetail=error?.message||String(error);
-   if(/429|rate.?limit|quota|credit|unauthori[sz]ed|authentication/i.test(lastDetail))break;
-  }
+ let response;
+ try{
+  response=await window.puter.ai.chat(prompt,{model,normalize:true});
+ }catch(firstError){
+  const detail=firstError?.message||String(firstError);
+  if(/429|rate.?limit|quota|credit|unauthori[sz]ed|authentication/i.test(detail))throw new Error(selectedAIModelName()+" could not run: "+detail);
+  // Retry without normalize only when the adapter rejects the option itself.
+  if(!/normaliz|option|argument|unsupported|unexpected/i.test(detail))throw new Error(selectedAIModelName()+" request failed: "+detail);
+  response=await window.puter.ai.chat(prompt,{model});
  }
- throw new Error(selectedAIModelName()+" returned no readable text. "+lastDetail);
+ const answer=extract(response)||extract(response?.message?.content)||extract(response?.message)||
+  extract(response?.content)||extract(response?.output_text)||extract(response?.text)||
+  extract(response?.result)||extract(response?.choices?.[0]?.message?.content);
+ if(!answer){
+  const detail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"Puter returned a response without readable text.";
+  throw new Error(selectedAIModelName()+" returned no readable text. "+detail);
+ }
+ return answer;
 }
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
