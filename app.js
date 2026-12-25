@@ -203,27 +203,38 @@ function drawChartOverlays(){
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="AI DRAWINGS · HIDDEN BY CHAT COMMAND";return;}
- const items=currentTimeframeDrawings(),ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
- if(!items.length){if(status)status.textContent=latestAnalysis?"AI DRAWINGS · NO MARKS ON "+activeTf.toUpperCase():"AI DRAWINGS · RUN ANALYSIS TO GENERATE";return;}
+ const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="AI DRAWINGS · HIDDEN";return;}
+ const raw=currentTimeframeDrawings();let items=raw;
+ if(overlayFilter==="all"){
+  items=activeTf==="1m"
+   ?raw.filter(d=>d.type==="liquidity"||(d.type==="range"&&d.label==="Equilibrium 50%"))
+   :raw.filter(d=>d.type==="liquidity"||(d.type==="range"&&d.label==="Equilibrium 50%")||((d.type==="fvg"||d.type==="order_block")&&d.status!=="invalidated")||(d.type==="event"&&d.status==="confirmed"));
+ }
+ const ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
+ if(!items.length){if(status)status.textContent=latestAnalysis?"AI DRAWINGS · NO CONFIRMED MARKS ON "+activeTf.toUpperCase():"AI DRAWINGS · RUN ANALYSIS";return;}
  const xTime=t=>{const x=ts.timeToCoordinate(t);if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
- const col=d=>d.direction==="buy"?"#d7c08e":d.direction==="sell"?"#d58e91":"#a8b6c7";
- const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+8,xx=Math.max(2,Math.min(pw-tw,x)),yy=Math.max(12,Math.min(h-4,y));c.fillStyle="#050805dd";c.fillRect(xx,yy-11,tw,15);c.fillStyle=color;c.fillText(s,xx+4,yy);};
- c.save();c.lineWidth=1;
+ const col=d=>d.direction==="buy"?"#8bdc78":d.direction==="sell"?"#ef8585":"#b7c3cf";
+ const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+10,xx=Math.max(3,Math.min(pw-tw,x)),yy=Math.max(13,Math.min(h-5,y));c.fillStyle="#070d09ee";c.fillRect(xx,yy-12,tw,16);c.fillStyle=color;c.fillText(s,xx+5,yy);};
+ const seen=new Set();c.save();c.lineWidth=1.15;
  for(const d of items){
   const t=d.type,cl=col(d),dir=d.direction;
   if(overlayFilter==="fvg"&&t!=="fvg"||overlayFilter==="order_block"&&t!=="order_block"||overlayFilter==="bullish_order_block"&&!(t==="order_block"&&dir==="buy")||overlayFilter==="bearish_order_block"&&!(t==="order_block"&&dir==="sell")||overlayFilter==="liquidity"&&t!=="liquidity"||overlayFilter==="inducement"&&t!=="inducement"||overlayFilter==="premium_discount"&&t!=="premium_zone"&&t!=="discount_zone"||overlayFilter==="events"&&t!=="event"||overlayFilter==="not_order_block"&&t==="order_block"||overlayFilter==="not_fvg"&&t==="fvg"||overlayFilter==="not_liquidity"&&t==="liquidity")continue;
-  if(t==="fvg"||t==="order_block"||t==="premium_zone"||t==="discount_zone"){
+  if(t==="liquidity"||t==="range"||t==="inducement"){
+   const price=Number(d.price),y=candleSeries.priceToCoordinate(price);if(y===null||!Number.isFinite(price))continue;
+   const key=t+":"+price.toFixed(6);if(seen.has(key))continue;seen.add(key);
+   const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.72:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[3,4]:[6,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;
+   const label=t==="liquidity"?(dir==="sell"?"BSL":"SSL"):t==="range"&&d.label==="Equilibrium 50%"?"EQ 50%":(d.label||t);
+   if(label==="BSL"||label==="SSL"||label==="EQ 50%"||overlayFilter!=="all")tag(label+" · "+price.toLocaleString("en-US",{maximumFractionDigits:5}),Math.max(3,(x||0)+3),y-3,cl);
+  }else if(t==="fvg"||t==="order_block"||t==="premium_zone"||t==="discount_zone"){
    const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null)continue;
    const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1));
-   c.fillStyle=dir==="buy"?"#d7c08e18":"#d58e9118";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag((d.label||t)+" · "+(d.status||"active"),left+3,top+12,cl);
-  }else if(t==="liquidity"||t==="range"||t==="inducement"){
-   const y=candleSeries.priceToCoordinate(Number(d.price));if(y===null)continue;const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.65:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[2,4]:[7,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;tag((d.label||t)+" · "+Number(d.price).toLocaleString("en-US",{maximumFractionDigits:3}),Math.max(2,(x||0)+3),y-3,cl);
+   c.fillStyle=dir==="buy"?"#8bdc7814":"#ef858514";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag(d.label||t,left+3,top+12,cl);
   }else if(t==="event"){
-   const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;c.fillStyle=cl;c.beginPath();c.moveTo(x,y);c.lineTo(x-5,y+(dir==="buy"?9:-9));c.lineTo(x+5,y+(dir==="buy"?9:-9));c.closePath();c.fill();tag(d.label||d.event||"EVENT",x+7,y+(dir==="buy"?-4:14),cl);
+   const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;
+   c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);
   }
  }
- c.restore();if(status)status.textContent="AI DRAWINGS · "+activeTf.toUpperCase()+" · "+items.length+" MARKS · "+(latestAnalysis?.stale?"REFERENCE":"CURRENT");
+ c.restore();if(status)status.textContent="AI DRAWINGS · "+activeTf.toUpperCase()+" · "+items.length+" SELECTIVE MARKS · "+(latestAnalysis?.stale?"REFERENCE":"CURRENT");
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
