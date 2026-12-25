@@ -28,7 +28,7 @@ function initChart(){
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
   if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});chartResizeObserver.observe(host);}
-  window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});
+  window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});
 }
 async function loadChart(){
   if(!currentSession)return;
