@@ -387,14 +387,23 @@ function updateCandleClockProvider(){
 }
 function updateCandleClockAnchor(){
  const line=$("candle-clock-line");if(!line)return;
- const last=barTimes.at(-1),x=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)):null;
+ const last=barTimes.at(-1),step=tfSeconds[activeTf]||60;
+ let x=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)+step):null;
+ if(x===null||x===undefined||!Number.isFinite(x)){
+  const previous=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)):null;
+  const spacing=Number(chart?.timeScale().options?.().barSpacing)||8;
+  x=previous===null||previous===undefined?null:previous+spacing;
+ }
  if(x===null||x===undefined||!Number.isFinite(x)){line.style.display="none";return;}
- line.style.display="block";line.style.left=Math.max(0,Math.min($("chart").clientWidth-1,x+5))+"px";
+ line.style.display="block";line.style.left=Math.max(0,Math.min($("chart").clientWidth-1,x))+"px";
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
- const step=tfSeconds[activeTf]||60,now=Math.floor((Date.now()+liveServerOffsetMs)/1000);
- const remaining=Math.max(0,step-(now%step));
+ const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
+ const last=Number(barTimes.at(-1));
+ let nextClose=Number.isFinite(last)?last+step*2:Math.floor(now/step)*step+step;
+ while(nextClose<=now)nextClose+=step;
+ const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
  el.textContent=step>=3600?String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0"):String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
  updateCandleClockAnchor();
@@ -660,7 +669,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":symbol==="XAUUSD"?"Twelve Data reference only · OANDA:XAUUSD feed pending":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -669,7 +678,7 @@ async function loadChart(){
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
   const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
-  activeChartProvider=symbol==="XAUUSD"?"OANDA":hasOanda?"OANDA":"Twelve Data";
+  activeChartProvider=hasOanda?"OANDA":"Twelve Data";
   if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
   updateCandleClockProvider();
