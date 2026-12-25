@@ -219,7 +219,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
     const activeRequest=syncInFlight;
     const completed=await activeRequest;
     if(!completed?.ok)return null;
-    if(completed.symbol===symbol&&(!timeframe||completed.timeframe===timeframe))return completed;
+    if(completed.symbol===symbol&&(!timeframe?!completed.timeframe:completed.timeframe===timeframe))return completed;
     return syncMarket(symbol,reason,timeframe);
   }
   const now=Date.now();
