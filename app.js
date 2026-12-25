@@ -8,7 +8,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
 let aiOverlaySelection=[],aiStructureDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
-let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null;
+let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null,liveStreamConnectedAtMs=0;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 const tfMaxAgeMs={"1m":180000,"5m":420000,"15m":1020000,"30m":1920000,"1h":3720000,"4h":15000000,"1d":259200000};
@@ -127,7 +127,7 @@ function connectLiveMarketStream(){
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
   closeLiveMarketStream(false);
   const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol);
-  liveStreamSymbol=symbol;liveCandle=null;
+  liveStreamSymbol=symbol;liveCandle=null;liveStreamConnectedAtMs=0;
   try{
     const ws=new WebSocket(socketUrl,["jwt-"+currentSession.access_token]);liveMarketSocket=ws;
     $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
@@ -137,6 +137,7 @@ function connectLiveMarketStream(){
       if(generation!==liveStreamGeneration)return;
       let message;try{message=JSON.parse(event.data);}catch(_){return;}
       if(message.type==="stream_connected"){
+        liveStreamConnectedAtMs=Date.now();
         $("feed-label").textContent="LIVE STREAM CONNECTED";
         $("feed-pill").textContent="LIVE · TWELVE DATA";$("feed-pill").className="pill good";
         $("feed-detail").textContent="Twelve Data live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
@@ -149,7 +150,7 @@ function connectLiveMarketStream(){
         return;
       }
       if(message.type==="stream_error"){
-        liveStreamBlocked=true;
+        liveStreamBlocked=message.permanent===true;
         $("feed-label").textContent="LIVE STREAM UNAVAILABLE";
         $("feed-pill").textContent="STREAM UNAVAILABLE";$("feed-pill").className="pill warn";
         $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your Twelve Data WebSocket plan and XAUUSD symbol entitlement.";
@@ -176,7 +177,7 @@ function applyLiveTick(tick){
   if(bucket<lastLoaded)return;
   if(!liveCandle||bucket>liveCandle.time){
     liveCandle={time:bucket,open:price,high:price,low:price,close:price};
-    liveCandlePartial=(Math.floor(timeMs/1000)-bucket)>2;
+    liveCandlePartial=liveStreamConnectedAtMs>bucket*1000;
   }else if(bucket===liveCandle.time){
     liveCandle.high=Math.max(liveCandle.high,price);
     liveCandle.low=Math.min(liveCandle.low,price);
