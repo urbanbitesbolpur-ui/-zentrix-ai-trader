@@ -354,9 +354,12 @@ async function runAnalysis(prompt){
       return;
     }
     if(marketMode){
-      const sync=await syncMarket(symbol,"analysis");
-      if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
-    }
+       const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
+       for(const tf of requiredFrames){
+         const synced=await syncMarket(symbol,"analysis",tf);
+         if(!synced){wait.querySelector("p").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
+       }
+     }
     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
