@@ -359,6 +359,15 @@ function isMarketAnalysisPrompt(prompt){
     || /\bshould\s+i\b.{0,20}\b(?:go|enter|take)\b.{0,12}\b(?:for\s+)?(?:long|short)\b/i.test(prompt)
     || /\b(?:long|short)\s+(?:now|entry|setup|position)\b/i.test(prompt);
 }
+function isChartActionFollowup(prompt,priorMessages,symbol){
+  const action=/\b(?:do it for me|you do it|handle it|draw it|mark it|put it on the chart|draw (?:the )?(?:chart|levels|analysis)|mark (?:the )?(?:chart|levels|analysis)|show (?:the )?(?:analysis|levels|drawings))\b/i.test(prompt);
+  if(!action)return false;
+  const hasRecentChartContext=priorMessages.some(message=>
+    isMarketAnalysisPrompt(message) ||
+    /\b(?:chart|candles?|xauusd|xau\/usd|gold|silver|forex|nasdaq|ict|smc|liquidity|order block|fvg|bsl|ssl|equilibrium)\b/i.test(message)
+  );
+  return hasRecentChartContext || Boolean(latestAnalysis&&latestAnalysis.symbol===symbol);
+}
 function isLiveChartQuestion(prompt){
   return /\b(?:can|could|do|does)\s+(?:you|zentrix)\s+(?:read|see|view|access|check)\b/i.test(prompt)
     && /\b(?:live|current|real[- ]time)\b/i.test(prompt)
@@ -395,10 +404,16 @@ async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();
   const priorUserMessages=[...document.querySelectorAll(".chat-message.user .message-body")].map(el=>el.textContent.trim()).filter(Boolean);
-  const previousTradingIntent=[...priorUserMessages].reverse().find(text=>/\b(?:long|short)\b/i.test(text)&&/\b(?:go|enter|take|should|point|entry|position)\b/i.test(text));
+  const priorMessages=priorUserMessages.slice(0,-1);
+  const previousTradingIntent=[...priorMessages].reverse().find(text=>/\b(?:long|short)\b/i.test(text)&&/\b(?:go|enter|take|should|point|entry|position)\b/i.test(text));
   const isBareSymbol=/^[A-Z0-9._/-]{3,24}$/i.test(prompt.trim())&&Array.from($("symbol").options).some(option=>option.value.toUpperCase()===prompt.trim().toUpperCase());
   const effectivePrompt=isBareSymbol&&previousTradingIntent?previousTradingIntent+" Asset: "+symbol:prompt;
-  const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt));addMessage("user","YOU",prompt);
+  const chartAccessQuestion=isLiveChartQuestion(prompt);
+  const feedProbeQuestion=isFeedProbePrompt(prompt);
+  const chartActionFollowup=isChartActionFollowup(prompt,priorMessages,symbol);
+  const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
+  const analysisRequestPrompt=chartActionFollowup?"Analyse "+symbol+" across all available timeframes and automatically draw the verified ICT/SMC levels on the chart. User request: "+prompt:effectivePrompt;
+  addMessage("user","YOU",prompt);
   if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
   try{
@@ -413,6 +428,8 @@ async function runAnalysis(prompt){
       return;
     }
     if(marketMode){
+       overlaysEnabled=false;
+       drawChartOverlays();
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
        for(const tf of requiredFrames){
          setAnalysisStage("Checking "+symbol+" "+tf+" data freshness…",true);wait.querySelector(".message-body").textContent="Checking stored "+tf+" candles…";
@@ -423,7 +440,7 @@ async function runAnalysis(prompt){
        await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
-     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:effectivePrompt,mode:marketMode?"market":"conversation"}});
+     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:marketMode?analysisRequestPrompt:effectivePrompt,mode:marketMode?"market":"conversation"}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
       if(error?.context&&typeof error.context.json==="function"){
@@ -433,7 +450,12 @@ async function runAnalysis(prompt){
       return;
     }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
-    if(marketMode){latestAnalysis={...data,stale:false};drawChartOverlays();}
+    if(marketMode){
+      latestAnalysis={...data,stale:false};
+      overlaysEnabled=true;
+      overlayFilter="all";
+      drawChartOverlays();
+    }
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     const responseText=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
