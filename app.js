@@ -10,7 +10,7 @@ let userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
-const tfMaxAgeMs={"1m":120000,"5m":360000,"15m":1800000,"30m":3600000,"1h":7200000,"4h":28800000,"1d":172800000};
+const tfMaxAgeMs={"1m":180000,"5m":420000,"15m":1020000,"30m":1920000,"1h":3720000,"4h":15000000,"1d":259200000};
 function kolkataDate(time,withDate=true){
  const ms=typeof time==="number"?time*1000:time&&typeof time==="object"?Date.UTC(time.year,time.month-1,time.day):NaN;
  if(!Number.isFinite(ms))return "";
