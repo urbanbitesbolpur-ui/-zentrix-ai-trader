@@ -494,7 +494,7 @@ Deno.serve(async (req: Request) => {
         .eq("provider", "Twelve Data").eq("data_category", "price").maybeSingle(),
     ]);
     if (oandaPriceSource.error || twelvePriceSource.error) throw new Error(oandaPriceSource.error?.message ?? twelvePriceSource.error?.message);
-    const useOandaSource = symbol === "XAUUSD" || oandaPriceSource.data?.status === "connected";
+    const useOandaSource = oandaPriceSource.data?.status === "connected" && Boolean(oandaPriceSource.data?.last_success_at);
     const sourceRecord = useOandaSource ? oandaPriceSource.data : twelvePriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
