@@ -55,7 +55,7 @@ async function loadChart(){
   $("chart-time").textContent="CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   $("chart-empty").style.display="none";
   const age=Date.now()-new Date(last.observed_at).getTime();
-  const freshness=age<120000?"FRESH":age<600000?"AGING":"STALE";
+  const freshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=freshness+" · "+(last.is_delayed?"DELAYED":"provider-labelled");
   $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(freshness==="FRESH"?"good":freshness==="AGING"?"warn":"bad");
@@ -235,7 +235,7 @@ async function runAnalysis(prompt){
       const q=data.quote||{}, h=data.health||{}, c=data.candles||{};
       const stamp=q.timestamp?new Date(q.timestamp).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not supplied";
       const price=q.mid!==null&&q.mid!==undefined?String(q.mid):"unavailable";
-      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE":"NO FRESH QUOTE CONFIRMED")+"\nHealth: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nThis is a read-only diagnostic. BiQuote is indicative and may differ from OANDA:XAUUSD. It is not connected to trade analysis and is not approved for trading decisions. Compare it with TradingView while the market is open.";
+      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE CONFIRMED":"NO FRESH QUOTE — STALE OR UNAVAILABLE")+"\nHealth service: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\nMarket state: "+(q.market_state||"not supplied")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nRead-only diagnostic only. A healthy service does not mean a live market quote. BiQuote prices are indicative, may differ from OANDA:XAUUSD, and are not approved for trading decisions.";
       return;
     }
     if(marketMode){
