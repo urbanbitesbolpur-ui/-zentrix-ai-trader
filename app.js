@@ -490,12 +490,13 @@ function drawChartOverlays(){
 }
 function overlayFollowup(prompt){
  const raw=String(prompt||"").trim(),p=raw.toLowerCase();
- // Only intercept short chart-display controls. Long analytical requests that mention
- // drawing concepts must continue into the market-data engine and selected AI model.
+ // Chart-display requests are local UI actions; do not send them to Kimi.
+ // Longer analytical requests still go through the verified market-data engine.
  if(raw.length>110||/\b(analy[sz]e|analysis|scan|trade|setup|signal|multi[- ]?timeframe|ict|smc|scenario|entry|target|stop loss|market data|ohlc)\b/i.test(raw))return false;
  const show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
+ const structures=/\b(structure|structures|important levels|chart levels)\b/.test(p);
  const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
- if(!(show||why||hide)||!(ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
+ if(!(show||why||hide)||!(structures||ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
  if(hide){
   const nextFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";
   const drawings=currentTimeframeDrawings();
@@ -504,7 +505,10 @@ function overlayFollowup(prompt){
   erase();
   addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;
  }
- overlaysEnabled=true;overlayFilter=/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";drawChartOverlays();
+ overlaysEnabled=true;
+ aiOverlaySelection=structures?["liquidity","range","fvg","order_block","event","inducement","premium_zone","discount_zone"]:[];
+ overlayFilter=structures||/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";
+ drawChartOverlays();
  const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"):d.type===overlayFilter);
  if(!why&&matches.length&&chartHasData)drawChartOverlays();
  if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
