@@ -681,6 +681,7 @@ async function loadChart(){
   activeChartProvider=hasOanda?"OANDA":"Twelve Data";
   if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
+  $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol;
   updateCandleClockProvider();
   const seen=new Set();
   const rows=providerRows.filter(r=>{
