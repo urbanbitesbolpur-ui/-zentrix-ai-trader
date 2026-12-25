@@ -40,10 +40,17 @@ function formatMessageHtml(text){
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
 async function askPuter(prompt){
  if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
- const response=await window.puter.ai.chat(prompt,{model:"anthropic/claude-sonnet-5-6"});
+ const response=await window.puter.ai.chat(prompt,{model:"anthropic/claude-sonnet-5-6",normalize:true});
  const content=response?.message?.content;
- const answer=Array.isArray(content)?content.filter(part=>part?.type==="text").map(part=>part.text||"").join("\n").trim():String(response?.text||response?.message?.text||"").trim();
- if(!answer)throw new Error("Claude returned an empty response.");
+ let answer="";
+ if(typeof content==="string")answer=content.trim();
+ else if(Array.isArray(content))answer=content.map(part=>typeof part==="string"?part:(part?.text||part?.content||"")).filter(Boolean).join("\n").trim();
+ else if(typeof response?.text==="string")answer=response.text.trim();
+ else if(typeof response?.message?.text==="string")answer=response.message.text.trim();
+ if(!answer){
+  const detail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"No text content was present in the Puter response.";
+  throw new Error("Claude returned no readable text. "+detail);
+ }
  return answer;
 }
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
