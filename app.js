@@ -139,8 +139,16 @@ function ensureAICursor(){
 }
 function cursorPoint(time,price){
  if(!chart||!candleSeries)return null;
- const x=chart.timeScale().timeToCoordinate(Number(time)),y=candleSeries.priceToCoordinate(Number(price));
- if(x==null||y==null||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ const ts=chart.timeScale(),w=ts.width(),h=$("chart").clientHeight,visible=ts.getVisibleRange();
+ let x=ts.timeToCoordinate(Number(time)),y=candleSeries.priceToCoordinate(Number(price));
+ // Keep the operator cursor visible when a structure anchor sits just outside
+ // the current viewport; clamp to the nearest chart edge instead of aborting.
+ if(x==null||!Number.isFinite(x)){
+  if(visible&&Number(time)<Number(visible.from))x=8;
+  else if(visible&&Number(time)>Number(visible.to))x=Math.max(8,w-8);
+  else x=Math.max(8,Math.min(w-8,w*.5));
+ }
+ if(y==null||!Number.isFinite(y))y=Math.max(18,Math.min(h-18,h*.5));
  return {x,y};
 }
 function pointAtScreen(x,y){
@@ -188,35 +196,53 @@ function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null)
 }
 async function animateAIDrawings(prompt=""){
  const p=String(prompt||"").toLowerCase();
- const wantsLiquidity=/\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\b/.test(p);
- const wantsRange=/\b(equilibrium|\beq\b|premium|discount|dealing range)\b/.test(p);
- const wantsFvg=/\b(fvg|fair value gap|imbalance)\b/.test(p);
- const wantsOB=/\b(order block|\bob\b)\b/.test(p);
- const wantsStructure=/\b(bos|choch|ch\s*o\s*ch|mss|market structure shift|break of structure)\b/.test(p);
- const explicitDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/.test(p);
- if(!explicitDraw)return;
- const run=++aiCursorRun;if(!chart||!candleSeries||!chartHasData)return;
+ const allStructures=/\b(structure|structures|important levels|chart levels|all)\b/.test(p);
+ const wantsLiquidity=allStructures||/\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side|swing high|swing low)\b/.test(p);
+ const wantsRange=allStructures||/\b(equilibrium|\beq\b|premium|discount|dealing range)\b/.test(p);
+ const wantsFvg=allStructures||/\b(fvg|fair value gap|imbalance)\b/.test(p);
+ const wantsOB=allStructures||/\b(order block|\bob\b)\b/.test(p);
+ const wantsStructure=allStructures||/\b(bos|choch|ch\s*o\s*ch|mss|market structure shift|break of structure)\b/.test(p);
+ const explicitDraw=/\b(show|draw|mark|plot|annotate|display)\b/.test(p);
+ if(!explicitDraw||!chart||!candleSeries||!chartHasData)return;
+ const run=++aiCursorRun;
  const items=currentTimeframeDrawings().filter(d=>
   (wantsLiquidity&&d.type==="liquidity")||
   (wantsRange&&(["range","premium_zone","discount_zone"].includes(d.type)))||
   (wantsFvg&&d.type==="fvg")||(wantsOB&&d.type==="order_block")||
   (wantsStructure&&d.type==="event")
- ).slice(0,12),steps=[];
+ ).slice(0,18),steps=[];
+ const push=(time,price,label,kind="point")=>{
+  if(Number.isFinite(Number(time))&&Number.isFinite(Number(price)))steps.push({time:Number(time),price:Number(price),label:label||"Structure",kind});
+ };
  for(const d of items){
-  const push=(time,price,label,kind="point")=>{if(Number.isFinite(Number(time))&&Number.isFinite(Number(price)))steps.push({time:Number(time),price:Number(price),label:label||d.label||d.type,kind});};
-  if(d.type==="liquidity"||d.type==="range")push(d.startTime,d.price,d.label||d.type);
-  else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){push(d.startTime,d.priceHigh,d.label||d.type,"zone-start");push(d.endTime,d.priceLow,d.label||d.type,"zone-end");}
-  else if(d.type==="event")push(d.time,d.price,d.label||d.event||"BOS","label");
+  const label=d.label||d.event||d.type;
+  if(d.type==="liquidity"||d.type==="range"){
+   push(d.startTime,d.price,label,"line-start");push(d.endTime,d.price,label,"line-end");
+  }else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
+   push(d.startTime,d.priceHigh,label,"zone-start");push(d.endTime,d.priceLow,label,"zone-end");
+  }else if(d.type==="event")push(d.time,d.price,label,"label");
  }
- if(!steps.length)return;
- const node=ensureAICursor();showAICursor("Inspecting requested chart levels");
+ if(!steps.length){hideAICursor();return;}
+ const node=ensureAICursor();if(!node)return;
+ showAICursor("Zentrix is drawing "+items.length+" chart structures");
+ drawChartOverlays();
  for(let i=0;i<steps.length;i++){
   if(run!==aiCursorRun)return;
-  const point=steps[i];await animateCursorTo(point,point.kind==="zone-end"?"Completing "+point.label:"Visiting "+point.label,520);
+  const point=steps[i];
+  node.classList.add("is-drawing");
+  const label=point.kind==="zone-end"||point.kind==="line-end"?"Tracing "+point.label:"Marking "+point.label;
+  const moved=await animateCursorTo(point,label,420);
   if(run!==aiCursorRun)return;
-  if(point.kind==="label"){setAICursorStatus("Verifying "+point.label);await new Promise(resolve=>setTimeout(resolve,200));}
+  if(!moved)continue;
+  if(point.kind==="label"){setAICursorStatus("Confirming "+point.label);await new Promise(resolve=>setTimeout(resolve,140));}
+  else await new Promise(resolve=>setTimeout(resolve,80));
  }
- if(run===aiCursorRun){node.classList.remove("is-drawing");setAICursorStatus("Requested chart markings verified");}
+ if(run===aiCursorRun){
+  node.classList.remove("is-drawing");
+  setAICursorStatus("Chart structures marked · "+items.length+" structures");
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  if(run===aiCursorRun)hideAICursor();
+ }
 }
 async function runAICursorTest(){
  if(!chart||!candleSeries||!chartHasData){setAnalysisStage("Load chart candles before testing the cursor",false);return;}
@@ -510,7 +536,10 @@ function overlayFollowup(prompt){
  overlayFilter=structures||/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";
  drawChartOverlays();
  const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"):d.type===overlayFilter);
- if(!why&&matches.length&&chartHasData)drawChartOverlays();
+ if(!why&&matches.length&&chartHasData){
+  drawChartOverlays();
+  animateAIDrawings(raw).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));
+ }
  if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
  else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
  return true;
