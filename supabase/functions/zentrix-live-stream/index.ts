@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
+
 const SYMBOLS: Record<string, string> = {
   XAUUSD: "XAU/USD", XAGUSD: "XAG/USD",
   EURUSD: "EUR/USD", GBPUSD: "GBP/USD", USDJPY: "USD/JPY", USDCHF: "USD/CHF",
@@ -55,8 +57,8 @@ Deno.serve(async (req: Request) => {
 
   const { socket, response } = Deno.upgradeWebSocket(req, jwtProtocol ? { protocol: jwtProtocol } : {});
   let upstream: WebSocket | null = null;
-  let heartbeat: number | null = null;
-  let rotation: number | null = null;
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let rotation: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
   const send = (payload: unknown) => {
