@@ -53,10 +53,24 @@ function selectedAIModel(){
  const model=select?.value||saved;
  return Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,model)?model:"anthropic/claude-sonnet-5-5";
 }
-function selectedAIProvider(){let provider="puter";try{provider=localStorage.getItem("zentrix_ai_provider")||"puter";}catch(_){}return provider==="openrouter"?"openrouter":"puter";}
-function selectedOpenRouterModel(){const field=$("openrouter-model");let saved=null;try{saved=localStorage.getItem("zentrix_openrouter_model");}catch(_){}const model=(field?.value||saved||"anthropic/claude-sonnet-4.6").trim();return /^[A-Za-z0-9._/-]{2,120}$/.test(model)?model:"anthropic/claude-sonnet-4.6";}
-function selectedAIModelName(){return selectedAIProvider()==="openrouter"?selectedOpenRouterModel():ZENTRIX_AI_MODELS[selectedAIModel()]||"AI model";}
-function syncAIProviderUI(){const provider=selectedAIProvider();const select=$("ai-provider");if(select)select.value=provider;const puterWrap=$("puter-model-wrap"),routerWrap=$("openrouter-model-wrap");if(puterWrap)puterWrap.hidden=provider!=="puter";if(routerWrap)routerWrap.hidden=provider!=="openrouter";const label=$("model-identity");if(label){label.textContent=(provider==="openrouter"?"OPENROUTER · ":"PUTER · ")+selectedAIModelName().toUpperCase();label.title=provider==="openrouter"?"OpenRouter · server-side Supabase secret · selected model for the next request":selectedAIModelName()+" via Puter.js · selected model for the next request";}}
+function selectedAIChoice(){
+ const select=$("ai-choice");const raw=select?.value||"";
+ const split=raw.indexOf("|");
+ if(split>0)return {provider:raw.slice(0,split),model:raw.slice(split+1)};
+ let provider="puter",model="openai/gpt-6-luna";
+ try{provider=localStorage.getItem("zentrix_ai_provider")||provider;model=provider==="openrouter"?(localStorage.getItem("zentrix_openrouter_model")||"anthropic/claude-sonnet-4.6"):(localStorage.getItem("zentrix_ai_model")||model);}catch(_){}
+ return {provider,model};
+}
+function selectedAIProvider(){return selectedAIChoice().provider==="openrouter"?"openrouter":"puter";}
+function selectedAIModel(){const c=selectedAIChoice();return c.provider==="puter"&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,c.model)?c.model:"openai/gpt-6-luna";}
+function selectedOpenRouterModel(){const c=selectedAIChoice();return c.provider==="openrouter"&&/^[A-Za-z0-9._/-]{2,120}$/.test(c.model)?c.model:"anthropic/claude-sonnet-4.6";}
+function selectedAIModelName(){const c=selectedAIChoice();return c.provider==="openrouter"?(c.model==="anthropic/claude-sonnet-4.6"?"Claude Sonnet 4.6":c.model):ZENTRIX_AI_MODELS[c.model]||"AI model";}
+function syncAIProviderUI(){
+ const choice=selectedAIChoice(),select=$("ai-choice");
+ if(select){const wanted=choice.provider+"|"+choice.model;if([...select.options].some(o=>o.value===wanted))select.value=wanted;}
+ const label=$("model-identity");
+ if(label){label.textContent=selectedAIModelName().toUpperCase();label.title=selectedAIProvider()==="openrouter"?"OpenRouter · selected model for the next request":"Puter · selected model for the next request";}
+}
 function syncAIModelIdentity(){syncAIProviderUI();}
 async function askOpenRouter(prompt,symbol=selectedSymbol()){
  const model=selectedOpenRouterModel();
@@ -141,27 +155,97 @@ function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverla
 function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
 
 
-let aiCursorNode=null,aiCursorRun=0;
+let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiDemoDrawings=[];
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
- if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">ZENTRIX AI</span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
+ if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
  return aiCursorNode;
 }
-async function animateAIDrawings(){
- const run=++aiCursorRun,node=ensureAICursor();if(!node||!chart||!candleSeries||!chartHasData)return;
- const ts=chart.timeScale(),pw=ts.width(),items=currentTimeframeDrawings().slice(0,14),targets=[];
- for(const d of items){
-  const add=(time,price)=>{const x=time!=null?ts.timeToCoordinate(Number(time)):pw-90,y=Number.isFinite(Number(price))?candleSeries.priceToCoordinate(Number(price)):null;if(x!=null&&y!=null&&Number.isFinite(x)&&Number.isFinite(y))targets.push({x:Math.max(8,Math.min(pw-8,x)),y:Math.max(8,Math.min($("chart").clientHeight-8,y)),label:d.label||d.type||"MARKING"});};
-  if(d.type==="liquidity"||d.type==="range"||d.type==="inducement")add(d.startTime,d.price);
-  else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){add(d.startTime,d.priceHigh);add(d.endTime,d.priceLow);}
-  else if(d.type==="event")add(d.time,d.price);
- }
- if(!targets.length)return;
- node.classList.add("is-active");node.style.opacity="1";
- for(const p of targets){if(run!==aiCursorRun)return;node.querySelector(".ai-cursor-label").textContent=String(p.label).toUpperCase().slice(0,28);const from=node.getBoundingClientRect(),hostRect=$("chart").getBoundingClientRect();const x=p.x,y=p.y;node.animate([{transform:getComputedStyle(node).transform==="none"?"translate(8px,8px)":getComputedStyle(node).transform},{transform:"translate("+x+"px,"+y+"px)"}],{duration:520,easing:"cubic-bezier(.2,.8,.2,1)",fill:"forwards"});await new Promise(resolve=>setTimeout(resolve,560));if(run!==aiCursorRun)return;node.classList.add("is-drawing");await new Promise(resolve=>setTimeout(resolve,220));node.classList.remove("is-drawing");}
- if(run===aiCursorRun){await new Promise(resolve=>setTimeout(resolve,650));node.classList.remove("is-active");node.style.opacity="0";}
+function cursorPoint(time,price){
+ if(!chart||!candleSeries)return null;
+ const x=chart.timeScale().timeToCoordinate(Number(time)),y=candleSeries.priceToCoordinate(Number(price));
+ if(x==null||y==null||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ return {x,y};
 }
-
+function pointAtScreen(x,y){
+ const time=chart?.timeScale().coordinateToTime(x),price=candleSeries?.coordinateToPrice(y);
+ if(time==null||!Number.isFinite(Number(price)))return null;
+ return {time:typeof time==="number"?time:Math.floor(Date.UTC(time.year,time.month-1,time.day)/1000),price:Number(price)};
+}
+function setAICursorStatus(label,started=aiCursorStartedAt){
+ const el=$("ai-cursor-status");if(!el)return;
+ const elapsed=Math.max(0,(performance.now()-started)/1000);
+ el.textContent=label+" · "+elapsed.toFixed(1)+"s";
+}
+function showAICursor(label="AI is working"){
+ const node=ensureAICursor();if(!node)return;
+ aiCursorStartedAt=performance.now();node.classList.add("is-active");node.style.opacity="1";setAICursorStatus(label);
+}
+function hideAICursor(){
+ ++aiCursorRun;
+ if(aiCursorNode){aiCursorNode.classList.remove("is-active","is-drawing");aiCursorNode.style.opacity="0";}
+ const status=$("ai-cursor-status");if(status)status.textContent="";
+}
+function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null){
+ return new Promise(resolve=>{
+  const node=ensureAICursor(),run=aiCursorRun;if(!node||!chart||!candleSeries){resolve(false);return;}
+  const start=performance.now(),from=node._zentrixPoint||{x:Math.max(20,chart.timeScale().width()*.5),y:$("chart").clientHeight*.5};
+  node.querySelector(".ai-cursor-label").textContent="AI";
+  node.classList.add("is-active");node.style.opacity="1";setAICursorStatus(label);
+  const frame=now=>{
+   if(run!==aiCursorRun){resolve(false);return;}
+   const raw=Math.min(1,(now-start)/duration),ease=raw<.5?4*raw*raw*raw:1-Math.pow(-2*raw+2,3)/2;
+   const target=cursorPoint(anchor.time,anchor.price);
+   if(!target){resolve(false);return;}
+   const x=from.x+(target.x-from.x)*ease,y=from.y+(target.y-from.y)*ease;
+   node.style.transform="translate("+x+"px,"+y+"px)";
+   node._zentrixPoint={x,y};
+   if(onFrame)onFrame(x,y,raw);
+   setAICursorStatus(label);
+   if(raw<1)requestAnimationFrame(frame);else resolve(true);
+  };
+  requestAnimationFrame(frame);
+ });
+}
+async function animateAIDrawings(){
+ const run=++aiCursorRun;if(!chart||!candleSeries||!chartHasData)return;
+ const items=currentTimeframeDrawings().slice(0,18),steps=[];
+ for(const d of items){
+  const push=(time,price,label,kind="point")=>{if(Number.isFinite(Number(time))&&Number.isFinite(Number(price)))steps.push({time:Number(time),price:Number(price),label:label||d.label||d.type,kind});};
+  if(d.type==="liquidity"||d.type==="range"||d.type==="inducement")push(d.startTime,d.price,d.label||((d.type==="liquidity")?(d.direction==="sell"?"BSL":"SSL"):d.type));
+  else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){push(d.startTime,d.priceHigh,d.label||d.type,"zone-start");push(d.endTime,d.priceLow,d.label||d.type,"zone-end");}
+  else if(d.type==="event")push(d.time,d.price,d.label||d.event||"BOS","label");
+ }
+ if(!steps.length)return;
+ const node=ensureAICursor();showAICursor("Marking chart");
+ for(let i=0;i<steps.length;i++){
+  if(run!==aiCursorRun)return;
+  const p=steps[i];await animateCursorTo(p,p.kind==="zone-end"?"Drawing zone":p.kind==="label"?"Marking "+p.label:"Marking "+p.label,520);
+  if(run!==aiCursorRun)return;
+  if(p.kind==="label"){setAICursorStatus("Marking "+p.label);await new Promise(resolve=>setTimeout(resolve,200));}
+ }
+ if(run===aiCursorRun){node.classList.remove("is-drawing");setAICursorStatus("Chart markings complete");}
+}
+async function runAICursorTest(){
+ if(!chart||!candleSeries||!chartHasData){setAnalysisStage("Load chart candles before testing the cursor",false);return;}
+ const run=++aiCursorRun;aiDemoDrawings=[];const w=chart.timeScale().width(),h=$("chart").clientHeight;
+ const anchor=(x,y)=>pointAtScreen(x,y);
+ const p1=anchor(Math.max(20,w*.36),h*.38),p2=anchor(Math.max(40,w*.57),h*.55),p3=anchor(Math.max(60,w*.62),h*.32),p4=anchor(Math.max(80,w*.78),h*.62),p5=anchor(Math.max(30,w*.48),h*.25);
+ if(!p1||!p2||!p3||!p4||!p5){setAnalysisStage("Cursor test needs visible candles and price scale",false);return;}
+ overlaysEnabled=true;
+ aiDemoDrawings=[{id:"ai-test-line",type:"trendline",points:[p1,p1],color:"#c8ff9b"}];drawChartOverlays();
+ showAICursor("Drawing sample line");
+ await animateCursorTo(p1,"Moving to line start",500);
+ await animateCursorTo(p2,"Drawing sample line",520,(x,y)=>{const q=pointAtScreen(x,y);if(q){aiDemoDrawings[0].points[1]=q;drawChartOverlays();}});
+ if(run!==aiCursorRun)return;
+ aiDemoDrawings.push({id:"ai-test-zone",type:"zone",points:[p3,p3],color:"#80d7ff"});drawChartOverlays();
+ await animateCursorTo(p3,"Moving to zone corner",500);
+ await animateCursorTo(p4,"Drawing sample zone",520,(x,y)=>{const q=pointAtScreen(x,y);if(q){aiDemoDrawings[1].points[1]=q;drawChartOverlays();}});
+ if(run!==aiCursorRun)return;
+ aiDemoDrawings.push({id:"ai-test-label",type:"text",points:[p5],text:"BOS",color:"#ffd58a"});drawChartOverlays();
+ await animateCursorTo(p5,"Marking BOS",500);await new Promise(resolve=>setTimeout(resolve,200));
+ aiDemoDrawings=[];drawChartOverlays();hideAICursor();setAnalysisStage("Cursor test complete",false);
+}
 function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
@@ -329,13 +413,13 @@ document.addEventListener("visibilitychange",()=>{
     loadChart();
   }
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;hideAICursor();activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
 function drawChartOverlays(){
  if(!overlayCanvas||!overlayCtx)return;
  const status=$("chart-overlay-status");
- if(!overlaysEnabled&&!userDrawings.length&&!drawingDraft&&!activeDrawTool){
+ if(!overlaysEnabled&&!userDrawings.length&&!drawingDraft&&!activeDrawTool&&!aiDemoDrawings.length){
   overlayCanvas.style.display="none";
   const c=overlayCtx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,overlayCanvas.width,overlayCanvas.height);
   if(status)status.textContent="CHART CLEAN · DRAWINGS HIDDEN";
@@ -376,7 +460,7 @@ function drawChartOverlays(){
    c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);
   }
  }
- const manual=userDrawings.slice();if(drawingDraft)manual.push({id:"draft",type:drawingDraft.type,points:[...drawingDraft.points,...(drawingDraft.preview?[drawingDraft.preview]:[])],text:drawingDraft.text,color:"#f1d18c"});
+ const manual=userDrawings.slice().concat(aiDemoDrawings);if(drawingDraft)manual.push({id:"draft",type:drawingDraft.type,points:[...drawingDraft.points,...(drawingDraft.preview?[drawingDraft.preview]:[])],text:drawingDraft.text,color:"#f1d18c"});
  for(const d of manual){const p1=d.points?.[0],p2=d.points?.[1];if(!p1)continue;const x1=ts.timeToCoordinate(p1.time),y1=candleSeries.priceToCoordinate(p1.price);if(x1==null||y1==null)continue;const x2=p2?ts.timeToCoordinate(p2.time):null,y2=p2?candleSeries.priceToCoordinate(p2.price):null,col=d.color||"#b8f58a";c.save();c.strokeStyle=col;c.fillStyle=col;c.lineWidth=d.id===selectedUserDrawingId?2.2:1.5;
  if(d.type==="horizontal"){c.setLineDash([6,4]);c.beginPath();c.moveTo(0,y1);c.lineTo(pw,y1);c.stroke();c.setLineDash([]);tag("H-LINE · "+p1.price.toFixed(3),Math.max(4,x1),y1-3,col);}
  else if(d.type==="trendline"&&x2!=null&&y2!=null){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.fillRect(x1-3,y1-3,6,6);c.fillRect(x2-3,y2-3,6,6);}
@@ -565,7 +649,7 @@ async function runAnalysis(prompt){
       overlayFilter="all";
       drawChartOverlays();
       // Start the chart cursor only after the new analysis and its overlays are ready.
-      requestAnimationFrame(()=>animateAIDrawings().catch(error=>console.warn("ZENTRIX cursor animation failed safely:",error)));
+      await animateAIDrawings();
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
@@ -589,7 +673,7 @@ async function runAnalysis(prompt){
       if(spoken&&"speechSynthesis" in window){window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(spoken);utterance.lang="en-IN";window.speechSynthesis.speak(utterance);}
       voiceReplyPending=false;
     }
-    busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);
+    hideAICursor();aiDemoDrawings=[];drawChartOverlays();busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);
   }
 }
 $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;activeRecognition?.stop();$("prompt").value="";runAnalysis(p);});
@@ -646,8 +730,18 @@ $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
 let savedModel=null,savedProvider=null,savedRouterModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");savedProvider=localStorage.getItem("zentrix_ai_provider");savedRouterModel=localStorage.getItem("zentrix_openrouter_model");}catch(_){}
-const aiModelSelect=$("ai-model");if(aiModelSelect){if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
-const aiProviderSelect=$("ai-provider");if(aiProviderSelect){aiProviderSelect.value=savedProvider==="openrouter"?"openrouter":"puter";aiProviderSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_provider",aiProviderSelect.value);}catch(_){}syncAIProviderUI();setAnalysisStage((aiProviderSelect.value==="openrouter"?"OpenRouter":"Puter")+" selected",false);});}
+const aiChoice=$("ai-choice");
+if(aiChoice){
+ const legacyChoice=savedProvider==="openrouter"?"openrouter|"+(savedRouterModel||"anthropic/claude-sonnet-4.6"):"puter|"+(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel)?savedModel:"openai/gpt-6-luna");
+ if([...aiChoice.options].some(o=>o.value===legacyChoice))aiChoice.value=legacyChoice;
+ aiChoice.addEventListener("change",()=>{
+  const choice=selectedAIChoice();
+  try{localStorage.setItem("zentrix_ai_provider",choice.provider);if(choice.provider==="puter")localStorage.setItem("zentrix_ai_model",choice.model);else localStorage.setItem("zentrix_openrouter_model",choice.model);}catch(_){}
+  syncAIProviderUI();setAnalysisStage(selectedAIModelName()+" selected",false);
+ });
+}
+syncAIProviderUI();
+$("test-ai-cursor")?.addEventListener("click",()=>runAICursorTest().catch(error=>{console.warn("AI cursor test failed:",error);hideAICursor();setAnalysisStage("Cursor test failed safely",false);}));setAnalysisStage((aiProviderSelect.value==="openrouter"?"OpenRouter":"Puter")+" selected",false);});}
 const openRouterModelInput=$("openrouter-model");if(openRouterModelInput){const available=[...openRouterModelInput.options].map(option=>option.value);openRouterModelInput.value=savedRouterModel&&available.includes(savedRouterModel)?savedRouterModel:(available[0]||"anthropic/claude-sonnet-4.6");try{localStorage.setItem("zentrix_openrouter_model",openRouterModelInput.value);}catch(_){}openRouterModelInput.addEventListener("change",()=>{const model=selectedOpenRouterModel();try{localStorage.setItem("zentrix_openrouter_model",model);}catch(_){}syncAIProviderUI();setAnalysisStage(selectedAIModelName()+" selected",false);});}
 syncAIProviderUI();
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
