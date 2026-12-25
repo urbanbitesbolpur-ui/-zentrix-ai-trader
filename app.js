@@ -38,6 +38,14 @@ function formatMessageHtml(text){
  flush();close();return out.join("")||"<p>No response content was returned.</p>";
 }
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
+async function askPuter(prompt){
+ if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
+ const response=await window.puter.ai.chat(prompt,{model:"anthropic/claude-sonnet-5-6"});
+ const content=response?.message?.content;
+ const answer=Array.isArray(content)?content.filter(part=>part?.type==="text").map(part=>part.text||"").join("\n").trim():String(response?.text||response?.message?.text||"").trim();
+ if(!answer)throw new Error("Claude returned an empty response.");
+ return answer;
+}
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
@@ -462,7 +470,17 @@ async function runAnalysis(prompt){
        await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
-     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:marketMode?analysisRequestPrompt:effectivePrompt,mode:marketMode?"market":"conversation"}});
+    if(!marketMode){
+      const recent=[...document.querySelectorAll(".chat-message")].slice(-12).map(node=>{
+        const role=node.classList.contains("user")?"USER":"ZENTRIX";
+        return role+": "+(node.querySelector(".message-body")?.textContent||"").trim();
+      }).filter(line=>line.length>6).join("\n");
+      const conversationPrompt="You are ZENTRIX, a clear and careful AI assistant inside a private trading workspace. Answer the user's exact question naturally and directly. Use the conversation context below. Do not invent live prices, market data, news, broker information or trading signals. If the user asks for current market analysis, tell them to request Analyse so the verified market-data engine can run. Never claim to place trades or monitor continuously.\n\nRECENT CONVERSATION:\n"+recent+"\n\nUSER QUESTION:\n"+effectivePrompt;
+      const answer=await askPuter(conversationPrompt);
+      wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
+      return;
+    }
+    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:analysisRequestPrompt,mode:"market",skip_ai:true}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
       if(error?.context&&typeof error.context.json==="function"){
@@ -480,12 +498,21 @@ async function runAnalysis(prompt){
       // Start the chart cursor only after the new analysis and its overlays are ready.
       requestAnimationFrame(()=>animateAIDrawings().catch(error=>console.warn("ZENTRIX cursor animation failed safely:",error)));
     }
-    const aiText=String(data.analyst_response||"").trim();
+    let aiText=String(data.analyst_response||"").trim();
+    try{
+      setAnalysisStage("Claude is explaining the verified market structure…",true);
+      const claudePrompt="You are ZENTRIX, a professional ICT/SMC multi-timeframe market analyst. The deterministic engine below is the sole factual source. Never invent prices, candles, news, volume, order flow, entries, stops, targets or broker specifications. The engine's decision is authoritative: never upgrade NO_TRADE or INSUFFICIENT_DATA. A WATCH is only a candidate, never an instruction to enter. Explain market structure independently from trade qualification. Use concise headings and bullets. Include a separate concise read for each available timeframe (1m, 5m, 15m, 30m, 1h, 4h, 1d), important actual BSL/SSL, range high/low and equilibrium values, bullish and bearish scenarios, trade qualification, and invalidation/next action. If there is NO TRADE, still provide a useful full market read. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.\n\nUSER REQUEST: "+analysisRequestPrompt+"\n\nVERIFIED ENGINE OUTPUT (ONLY SOURCE OF MARKET FACTS):\n"+JSON.stringify({symbol:data.symbol,decision:data.decision,grade:data.grade,score:data.score,data_quality:data.data_quality,mandatory_conditions_passed:data.mandatory_conditions_passed,checks:data.checks,analysis:data.analysis,execution_mode:data.execution_mode,note:data.note});
+      aiText=await askPuter(claudePrompt);
+      data.ai_status="available";
+    }catch(puterError){
+      data.ai_status="puter_unavailable";
+      console.warn("Claude via Puter unavailable; retaining deterministic engine explanation",puterError);
+    }
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     const responseText=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
-    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="not_configured"?"not configured; deterministic chart analysis is shown.":"temporarily unavailable; deterministic chart analysis is shown.")+"</p>";
-  }catch(err){wait.querySelector(".message-body").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
+    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="puter_client"?"Claude will connect through your Puter account.":"Claude is unavailable; deterministic chart analysis is shown.")+"</p>";
+  }catch(err){wait.querySelector(".message-body").textContent=(marketMode?"NO TRADE — request failed safely: ":"Claude via Puter could not respond: ")+(err.message||"Unknown error");}
   finally{
     if(voiceReplyPending){
       const spoken=wait.querySelector(".message-body")?.textContent?.trim();
