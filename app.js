@@ -528,7 +528,7 @@ async function runAnalysis(prompt){
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
-      setAnalysisStage("${selectedAIModelName()} is explaining the verified market structure…",true);
+      setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
       const claudePrompt="You are ZENTRIX, a professional ICT/SMC multi-timeframe market analyst. The deterministic engine below is the sole factual source. Never invent prices, candles, news, volume, order flow, entries, stops, targets or broker specifications. The engine's decision is authoritative: never upgrade NO_TRADE or INSUFFICIENT_DATA. A WATCH is only a candidate, never an instruction to enter. Explain market structure independently from trade qualification. Use concise headings and bullets. Include a separate concise read for each available timeframe (1m, 5m, 15m, 30m, 1h, 4h, 1d), important actual BSL/SSL, range high/low and equilibrium values, bullish and bearish scenarios, trade qualification, and invalidation/next action. If there is NO TRADE, still provide a useful full market read. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.\n\nUSER REQUEST: "+analysisRequestPrompt+"\n\nVERIFIED ENGINE OUTPUT (ONLY SOURCE OF MARKET FACTS):\n"+JSON.stringify({symbol:data.symbol,decision:data.decision,grade:data.grade,score:data.score,data_quality:data.data_quality,mandatory_conditions_passed:data.mandatory_conditions_passed,checks:data.checks,analysis:data.analysis,execution_mode:data.execution_mode,note:data.note});
       aiText=await askPuter(claudePrompt);
       data.ai_status="available";
@@ -539,7 +539,7 @@ async function runAnalysis(prompt){
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     const responseText=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
-    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="puter_client"?"Claude will connect through your Puter account.":"Claude is unavailable; deterministic chart analysis is shown.")+"</p>";
+    if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="puter_client"?selectedAIModelName()+" will connect through your Puter account.":selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
   }catch(err){wait.querySelector(".message-body").textContent=(marketMode?"NO TRADE — request failed safely: ":"Claude via Puter could not respond: ")+(err.message||"Unknown error");}
   finally{
     if(voiceReplyPending){
@@ -603,6 +603,7 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
+const aiModelSelect=$("ai-model");if(aiModelSelect){const savedModel=localStorage.getItem("zentrix_ai_model");if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;aiModelSelect.addEventListener("change",()=>{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);setAnalysisStage(selectedAIModelName()+" selected",false);});}
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
