@@ -46,8 +46,8 @@ function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
   const host=$("chart");if(!host||host.clientWidth<10)return;
-  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:"#080d08"},textColor:"#a8b79f",fontFamily:"DM Mono, monospace"},grid:{vertLines:{color:"#172617"},horzLines:{color:"#172617"}},rightPriceScale:{borderColor:"#33452d",autoScale:true},timeScale:{borderColor:"#33452d",timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
-  candleSeries=chart.addCandlestickSeries({upColor:"#b8f58a",downColor:"#ff8585",borderUpColor:"#b8f58a",borderDownColor:"#ff8585",wickUpColor:"#b8f58a",wickDownColor:"#ff8585"});
+  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{type:"solid",color:"#080d12"},textColor:"#8794a6",fontFamily:"DM Mono, monospace",fontSize:10},grid:{vertLines:{color:"#111b26",style:1},horzLines:{color:"#111b26",style:1}},rightPriceScale:{borderColor:"#263342",autoScale:true,scaleMargins:{top:.08,bottom:.12}},timeScale:{borderColor:"#263342",timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:8,minBarSpacing:3},crosshair:{mode:0,vertLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"},horzLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"}},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
+  candleSeries=chart.addCandlestickSeries({upColor:"#a7d7b2",downColor:"#df8f91",borderUpColor:"#a7d7b2",borderDownColor:"#df8f91",wickUpColor:"#a7d7b2",wickDownColor:"#df8f91",lastValueVisible:true,priceLineVisible:true,priceLineColor:"#8295a8",priceLineStyle:2});
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
   if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});chartResizeObserver.observe(host);}
@@ -69,7 +69,7 @@ async function loadChart(){
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
   const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · Twelve Data stored candles";
-  if(!chartHasData)setChartMessage("Loading verified candles…");
+  if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
     .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
@@ -93,11 +93,10 @@ async function loadChart(){
   $("chart-empty").style.display="none";
   const age=Date.now()-new Date(last.observed_at).getTime();
   const candleFreshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
-  const freshness=!priceSourceTrusted&&candleFreshness==="FRESH"?"FRESH · TERMS UNVERIFIED":candleFreshness;
+  const freshness=candleFreshness;
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
-  $("feed-label").textContent=freshness+" · "+(last.is_delayed?"DELAYED":"provider-labelled");
-  $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(priceSourceTrusted&&candleFreshness==="FRESH"?"good":candleFreshness==="STALE"?"bad":"warn");
-  $("feed-detail").textContent="Last candle "+Math.max(0,Math.round(age/1000))+" seconds old. Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Provider connection and recent sync are separate from usage-rights approval. Twelve Data REST snapshots; not a tick-level WebSocket stream.";
+  $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
+  $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. REST snapshots, not tick streaming.";
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
@@ -151,20 +150,31 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
 }
 async function loadFeedStatus(){
   const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});
-  if(error){$("feed-detail").textContent="Provider status unavailable: "+error.message;return;}
-  const providers=data?.providers||[];const price=providers.filter(p=>p.data_category==="price");
-  const source=price.find(p=>p.provider==="Twelve Data");
+  if(error){
+    priceSourceTrusted=false;
+    $("feed-label").textContent="STATUS CHECK FAILED";
+    $("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill warn";
+    $("feed-detail").textContent="ZENTRIX could not retrieve provider status. Existing chart data is not automatically considered fresh.";
+    return;
+  }
+  const providers=data?.providers||[];
+  const source=providers.find(p=>p.data_category==="price"&&p.provider==="Twelve Data");
   const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
   const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
   const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
   priceSourceTrusted=Boolean(recent&&source?.terms_verified===true);
-  const ready=recent&&source?.terms_verified===true;
-  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED":recent?"CONNECTED · TERMS UNVERIFIED":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONFIGURED";
-  $("feed-pill").className="pill "+(ready?"good":recent?"warn":"bad");
-  if(!ready){$("feed-detail").textContent=recent?"Provider connection and recent sync are confirmed. Usage terms are NOT verified for this app, so this is reference-only data and cannot authorize trade candidates.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
-  else if(chartHasData){$("feed-detail").textContent="Provider connection and usage terms are verified. Candle freshness is shown separately on the chart. Data arrives as periodic REST snapshots, not tick-by-tick streaming.";}
+  const ready=priceSourceTrusted;
+  $("feed-pill").textContent=ready?"CONNECTED · PERSONAL USE":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
+  $("feed-pill").className="pill "+(ready?"good":source?.status==="connected"?"warn":"bad");
+  $("feed-label").textContent=ready?"DATA LINK CONNECTED · PERSONAL USE":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
+  $("feed-detail").textContent=ready
+    ?"Twelve Data Basic · personal/internal use only. This private owner-only workspace is permitted for your own chart and analysis. Not licensed for public display, other users, client access or commercial redistribution. Data arrives as periodic REST snapshots, not a tick-by-tick stream. Candle freshness is shown above the chart."
+    :source?.status==="connected"
+      ?"Provider is connected, but the last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
+      :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
   drawChartOverlays();
 }
+
 $("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
