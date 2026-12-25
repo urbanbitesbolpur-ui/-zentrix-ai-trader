@@ -25,7 +25,7 @@ function formatMessageHtml(text){
  const flush=()=>{if(paragraph.length){out.push("<p>"+paragraph.map(esc).join(" ")+"</p>");paragraph=[];}};
  const close=()=>{if(list){out.push("</"+list+">");list=null;}};
  for(const raw of lines){
-  const line=raw.trim();if(!line){flush();close();continue;}
+  const line=raw.trim().replace(/^#{1,3}\\s+/,"").replace(/\\*\\*(.*?)\\*\\*/g,"$1");if(!line){flush();close();continue;}
   const bullet=line.match(/^(?:[-•▪]|\*)\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
   if(bullet||numbered){flush();const type=numbered?"ol":"ul";if(list!==type){close();out.push("<"+type+">");list=type;}out.push("<li>"+esc((bullet||numbered)[1])+"</li>");continue;}
   const heading=line.match(/^([A-Z][A-Z0-9 /&·()_-]{2,48})\s*:?$/);
