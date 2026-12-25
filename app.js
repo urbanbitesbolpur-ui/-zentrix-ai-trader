@@ -377,25 +377,21 @@ function applyLiveTick(tick){
   $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
   $("feed-detail").textContent=tick.provider+" · "+tick.symbol+" · last tick "+Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000))+"s ago. Bid "+(tick.bid??"—")+" / Ask "+(tick.ask??"—")+". First candle after connecting is marked partial; live ticks are not substituted for broker execution prices.";
   if(latestAnalysis)latestAnalysis.stale=true;
-  chart?.timeScale().scrollToRealTime();drawChartOverlays();
+  chart?.timeScale().scrollToRealTime();updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
 }
 function updateCandleClockProvider(){
- const el=$("candle-clock-provider");if(!el)return;
- const symbol=selectedSymbol();
- if(symbol==="XAUUSD"&&activeChartProvider!=="OANDA")el.textContent="OANDA FEED REQUIRED";
- else el.textContent=activeChartProvider.toUpperCase()+" · "+symbol;
+ const el=$("candle-clock-price");if(!el)return;
+ const price=Number(candleSeries?.data?.().at(-1)?.close);
+ el.textContent=Number.isFinite(price)?price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6}):"—";
 }
 function updateCandleClockAnchor(){
- const line=$("candle-clock-line");if(!line)return;
- const last=barTimes.at(-1),step=tfSeconds[activeTf]||60;
- let x=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)+step):null;
- if(x===null||x===undefined||!Number.isFinite(x)){
-  const previous=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)):null;
-  const spacing=Number(chart?.timeScale().options?.().barSpacing)||8;
-  x=previous===null||previous===undefined?null:previous+spacing;
- }
- if(x===null||x===undefined||!Number.isFinite(x)){line.style.display="none";return;}
- line.style.display="block";line.style.left=Math.max(0,Math.min($("chart").clientWidth-1,x))+"px";
+ const line=$("candle-clock-line");if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
+ const last=candleSeries.data().at(-1),price=Number(last?.close);
+ const y=Number.isFinite(price)?candleSeries.priceToCoordinate(price):null;
+ const plotWidth=chart.timeScale().width();
+ if(y===null||!Number.isFinite(y)||!Number.isFinite(plotWidth)||plotWidth<=0){line.style.display="none";return;}
+ line.style.display="block";line.style.left="0px";line.style.width=plotWidth+"px";line.style.top=Math.max(0,Math.min($("chart").clientHeight-1,y))+"px";
+ const label=$("candle-clock");if(label){const labelHeight=label.offsetHeight||36;label.style.top=Math.max(0,Math.min($("chart").clientHeight-labelHeight,y-labelHeight/2))+"px";}
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
@@ -406,7 +402,7 @@ function updateCandleCountdown(){
  const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
  el.textContent=step>=3600?String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0"):String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
- updateCandleClockAnchor();
+ updateCandleClockProvider();updateCandleClockAnchor();
 }
 setInterval(updateCandleCountdown,1000);
 
@@ -661,7 +657,7 @@ function applyRealtimeCandle(row){
   candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});if(!barTimes.length||time>barTimes[barTimes.length-1])barTimes.push(time);
   $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-  if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
+  updateCandleClockProvider();updateCandleClockAnchor();if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
   if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
 }
 async function loadChart(){
@@ -690,7 +686,7 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage(symbol==="XAUUSD"?"OANDA:XAUUSD candles are not configured or not yet available for "+esc(activeTf)+".<br><small>Add your OANDA API token to Supabase Edge Function secrets, then refresh. Twelve Data candles are deliberately not mixed into the gold chart.</small>":"No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage(symbol==="XAUUSD"?"OANDA:XAUUSD candles are not configured or not yet available for "+esc(activeTf)+".<br><small>Add your OANDA API token to Supabase Edge Function secrets, then refresh. Twelve Data candles are deliberately not mixed into the gold chart.</small>":"No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
