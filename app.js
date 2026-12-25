@@ -624,8 +624,9 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
+let savedModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");}catch(_){}
 const aiModelSelect=$("ai-model");if(aiModelSelect){if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;syncAIModelIdentity();aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
-let savedModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");}catch(_){}const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
+const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt.replaceAll("{symbol}",selectedSymbol()); $("chat-form").requestSubmit(); }));
