@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false;
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
@@ -14,10 +14,25 @@ function authMessage(text,error=false){$("auth-message").textContent=text;$("aut
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const p=document.createElement("p");p.textContent=text;el.append(b,p);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();loadFeedStatus().then(()=>loadChart()).then(()=>syncMarket(selectedSymbol(),"initial"));}
+function subscribeMarketData(){
+  if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
+  if(!currentSession)return;
+  const symbol=selectedSymbol();
+  marketDataChannel=supabase.channel("zentrix-market-"+symbol)
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
+      if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
+      if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
+      realtimeReloadTimer=setTimeout(async()=>{
+        latestAnalysis=null;
+        await loadChart();
+        const status=$("chart-overlay-status");if(status)status.textContent="New candle received · run Analyse to refresh ICT / SMC marks";
+      },250);
+    }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
+}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();subscribeMarketData();loadFeedStatus().then(()=>loadChart()).then(()=>syncMarket(selectedSymbol(),"initial"));}
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
-$("signout").addEventListener("click",async()=>{await supabase.auth.signOut();currentSession=null;showAuth();});
+$("signout").addEventListener("click",async()=>{if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;showAuth();});
 function selectedSymbol(){return $("symbol").value;}
 function initChart(){
   if(chart)return;
@@ -115,7 +130,7 @@ async function loadFeedStatus(){
   if(!ready){$("feed-detail").textContent=recent?"Recent reference candles are available, but provider terms are not approved for external app display. No trade candidate will be authorized from this source.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
   drawChartOverlays();
 }
-$("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("symbol").addEventListener("change",async()=>{chartHasData=false;subscribeMarketData();await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
