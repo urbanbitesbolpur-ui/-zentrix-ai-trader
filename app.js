@@ -204,24 +204,37 @@ function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null)
   requestAnimationFrame(frame);
  });
 }
-async function animateAIDrawings(){
+async function animateAIDrawings(prompt=""){
+ const p=String(prompt||"").toLowerCase();
+ const wantsLiquidity=/\\b(bsl|ssl|liquidity|buy[- ]side|sell[- ]side)\\b/.test(p);
+ const wantsRange=/\\b(equilibrium|\\beq\\b|premium|discount|dealing range)\\b/.test(p);
+ const wantsFvg=/\\b(fvg|fair value gap|imbalance)\\b/.test(p);
+ const wantsOB=/\\b(order block|\\bob\\b)\\b/.test(p);
+ const wantsStructure=/\\b(bos|choch|ch\\s*o\\s*ch|mss|market structure shift|break of structure)\\b/.test(p);
+ const explicitDraw=/\\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\\b/.test(p);
+ if(!explicitDraw)return;
  const run=++aiCursorRun;if(!chart||!candleSeries||!chartHasData)return;
- const items=currentTimeframeDrawings().slice(0,18),steps=[];
+ const items=currentTimeframeDrawings().filter(d=>
+  (wantsLiquidity&&d.type==="liquidity")||
+  (wantsRange&&(["range","premium_zone","discount_zone"].includes(d.type)))||
+  (wantsFvg&&d.type==="fvg")||(wantsOB&&d.type==="order_block")||
+  (wantsStructure&&d.type==="event")
+ ).slice(0,12),steps=[];
  for(const d of items){
   const push=(time,price,label,kind="point")=>{if(Number.isFinite(Number(time))&&Number.isFinite(Number(price)))steps.push({time:Number(time),price:Number(price),label:label||d.label||d.type,kind});};
-  if(d.type==="liquidity"||d.type==="range"||d.type==="inducement")push(d.startTime,d.price,d.label||((d.type==="liquidity")?(d.direction==="sell"?"BSL":"SSL"):d.type));
+  if(d.type==="liquidity"||d.type==="range")push(d.startTime,d.price,d.label||d.type);
   else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){push(d.startTime,d.priceHigh,d.label||d.type,"zone-start");push(d.endTime,d.priceLow,d.label||d.type,"zone-end");}
   else if(d.type==="event")push(d.time,d.price,d.label||d.event||"BOS","label");
  }
  if(!steps.length)return;
- const node=ensureAICursor();showAICursor("Marking chart");
+ const node=ensureAICursor();showAICursor("Inspecting requested chart levels");
  for(let i=0;i<steps.length;i++){
   if(run!==aiCursorRun)return;
-  const p=steps[i];await animateCursorTo(p,p.kind==="zone-end"?"Drawing zone":p.kind==="label"?"Marking "+p.label:"Marking "+p.label,520);
+  const point=steps[i];await animateCursorTo(point,point.kind==="zone-end"?"Completing "+point.label:"Visiting "+point.label,520);
   if(run!==aiCursorRun)return;
-  if(p.kind==="label"){setAICursorStatus("Marking "+p.label);await new Promise(resolve=>setTimeout(resolve,200));}
+  if(point.kind==="label"){setAICursorStatus("Verifying "+point.label);await new Promise(resolve=>setTimeout(resolve,200));}
  }
- if(run===aiCursorRun){node.classList.remove("is-drawing");setAICursorStatus("Chart markings complete");}
+ if(run===aiCursorRun){node.classList.remove("is-drawing");setAICursorStatus("Requested chart markings verified");}
 }
 async function runAICursorTest(){
  if(!chart||!candleSeries||!chartHasData){setAnalysisStage("Load chart candles before testing the cursor",false);return;}
@@ -600,7 +613,11 @@ async function runAnalysis(prompt){
   const feedProbeQuestion=isFeedProbePrompt(prompt);
   const chartActionFollowup=isChartActionFollowup(prompt,priorMessages,symbol);
   const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
-  const analysisRequestPrompt=chartActionFollowup?"Analyse "+symbol+" across all available timeframes and automatically draw the verified ICT/SMC levels on the chart. User request: "+prompt:effectivePrompt;
+  const analysisRequestPrompt=chartActionFollowup?"Continue the previous chart analysis for "+symbol+". Reassess the current evidence and respond to this follow-up without adding unrelated chart annotations. User request: "+prompt:effectivePrompt;
+ const wantsExplicitSMC=/\\b(ict|smc|smart money|inner circle trader)\\b/i.test(effectivePrompt);
+ const methodology=/\\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\\b/i.test(effectivePrompt);
+ const wantsChartDraw=/\\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\\b/i.test(effectivePrompt);
+ const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
   addMessage("user","YOU",prompt);
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
@@ -627,7 +644,7 @@ async function runAnalysis(prompt){
        }
        await loadChart();await loadFeedStatus();
      }
-    setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
+    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");
     if(!marketMode){
       const recent=[...document.querySelectorAll(".chat-message")].slice(-12).map(node=>{
         const role=node.classList.contains("user")?"USER":"ZENTRIX";
@@ -650,16 +667,16 @@ async function runAnalysis(prompt){
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     if(marketMode){
       latestAnalysis={...data,stale:false};
-      overlaysEnabled=true;
+      overlaysEnabled=wantsChartDraw;
       overlayFilter="all";
       drawChartOverlays();
-      // Start the chart cursor only after the new analysis and its overlays are ready.
-      await animateAIDrawings();
+      // The AI cursor is an operator: it moves only when the user explicitly asks for chart markings.
+      if(wantsChartDraw)await animateAIDrawings(effectivePrompt);
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const claudePrompt="You are ZENTRIX, a professional ICT/SMC multi-timeframe market analyst. The deterministic engine below is the sole factual source. Never invent prices, candles, news, volume, order flow, entries, stops, targets or broker specifications. The engine verdict is authoritative: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Follow this hierarchy exactly: 1H directional bias, 4H and 1D context/conflicts, 15M setup, 5M entry confirmation, 1M refinement; 30M is supplementary context. Explain each available timeframe separately. Report only actual engine-provided BSL/SSL, range high/low and equilibrium values. Explain bullish and bearish scenarios separately, but never invent entry, stop or target prices. If there is NO TRADE, still provide a useful full market read. Identify exact missing or stale timeframes and conflicting structure. Never output raw JSON or internal variable names.";
+      const claudePrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=claudePrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
       aiText=selectedAIProvider()==="openrouter"?await askOpenRouter(fullAnalysisPrompt,symbol):await askPuter(fullAnalysisPrompt);
       data.ai_status="available";
