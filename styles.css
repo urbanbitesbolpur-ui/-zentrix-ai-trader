@@ -265,3 +265,126 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 .ai-cursor-handle{position:absolute;left:17px;top:17px;width:7px;height:7px;border:1.5px solid #eaffd9;border-radius:50%;background:#9be56e;box-shadow:0 0 9px #9be56e}
 .zentrix-ai-cursor.is-drawing .ai-cursor-handle{transform:scale(1.35);background:#fff}
 @media(max-width:600px){.chart-title-actions{gap:7px}.cursor-test-button{padding:6px 8px!important}.premium-model-picker{width:100%;justify-content:space-between}.premium-model-picker select{min-width:0;max-width:none;flex:1}.chat-tools{width:100%}}
+
+
+/* ZENTRIX LUXE — dark forest / emerald atmosphere (preview branch only) */
+:root{
+ --bg:#050a07;--panel:#0b1510;--panel2:#102017;--line:#263d30;
+ --text:#edf5ee;--muted:#91a99a;--cyan:#9fe6b3;--blue:#c7e8d0;
+ --amber:#c9d9a2;--red:#ff8585;
+ --zentrix-emerald:#75d99a;--zentrix-deep:#07110b;--zentrix-gold:#c4b68a;
+}
+html{background:#050a07}
+body{
+ position:relative;isolation:isolate;overflow-x:hidden;color:var(--text);
+ background:
+  radial-gradient(ellipse at 14% 8%,#153d2a80 0%,transparent 36%),
+  radial-gradient(ellipse at 88% 28%,#0c38265c 0%,transparent 38%),
+  radial-gradient(ellipse at 52% 100%,#102a1b55 0%,transparent 46%),
+  linear-gradient(145deg,#050a07 0%,#07110b 48%,#040906 100%);
+ background-attachment:fixed;
+}
+body::before,body::after{content:"";position:fixed;inset:-18%;pointer-events:none;z-index:-1}
+body::before{
+ opacity:.44;
+ background:
+  radial-gradient(ellipse at 18% 35%,#2a80502b 0%,transparent 30%),
+  radial-gradient(ellipse at 78% 62%,#1d70402b 0%,transparent 34%),
+  conic-gradient(from 210deg at 52% 48%,transparent 0deg,#a0e8b00b 48deg,transparent 105deg,#2d8b5610 190deg,transparent 270deg);
+ filter:blur(34px);
+ animation:zentrixLuxeDrift 28s ease-in-out infinite alternate;
+}
+body::after{
+ inset:0;opacity:.16;
+ background-image:radial-gradient(#a5d9b5 0.55px,transparent .7px);
+ background-size:26px 26px;
+ mask-image:linear-gradient(to bottom,transparent 0%,#000 24%,#000 78%,transparent 100%);
+}
+@keyframes zentrixLuxeDrift{0%{transform:translate3d(-1.5%,0,0) scale(1)}100%{transform:translate3d(1.5%,1%,0) scale(1.04)}}
+.app-shell{position:relative;z-index:1;max-width:1780px}
+.topbar{border-bottom:1px solid #8fcca31c}
+.brand{gap:12px;letter-spacing:.2em;color:#f0f8f1}
+.brand>span:nth-child(2){font-weight:800;letter-spacing:.24em;text-shadow:0 2px 20px #73d89a20}
+.brand-mark{
+ width:39px;height:39px;border-radius:11px;
+ border:1px solid #a1e6b46b;
+ background:linear-gradient(145deg,#244b35 0%,#102619 52%,#09150d 100%);
+ color:#d9ffe3;font-family:Manrope,Arial,sans-serif;font-size:25px;font-weight:800;font-style:italic;
+ text-shadow:0 0 14px #8df2ad8c,1px 2px 0 #07130b;
+ box-shadow:inset 0 1px #ffffff1c,inset 0 -8px 18px #0005,0 0 0 3px #5ab77b0b,0 8px 26px #0008,0 0 28px #65d58b20;
+ transform:skew(-4deg);
+}
+.brand small{color:#829d8b}
+.eyebrow,.principle b,.site-footer span,.ai-mark,.chat-message b{color:#9fe6b3}
+.workspace-head h1{letter-spacing:-.045em}
+.auth-card,.panel,.chart-panel,.analyst-panel,.calculator-panel{
+ background:linear-gradient(145deg,#102017eF 0%,#0a140eeF 54%,#08110beF 100%);
+ border:1px solid #52765b52;
+ box-shadow:inset 0 1px #ffffff0b,0 18px 60px #0008,0 0 34px #3c9b5c0a;
+ backdrop-filter:blur(16px);
+}
+.auth-card{border-radius:18px}
+.terminal-toolbar{
+ background:linear-gradient(110deg,#102017eF,#0a140eF);
+ border:1px solid #4c74555c;border-radius:13px;
+ box-shadow:inset 0 1px #ffffff0a,0 12px 32px #0005;
+}
+.terminal-toolbar select,.model-picker select{
+ background:#09150e!important;border-color:#34533d!important;color:#e9f5ec!important
+}
+.timeframes button.active{
+ color:#d9ffe2;background:linear-gradient(135deg,#1c3b29,#10271a);
+ border-color:#68b985;box-shadow:inset 0 1px #ffffff12,0 0 18px #55c47a1b
+}
+.panel,.chart-panel,.analyst-panel,.calculator-panel{border-radius:15px}
+.chart-panel{background:linear-gradient(155deg,#0d1a12,#08110c)}
+#chart{background:linear-gradient(145deg,#07110b,#060d08);border:1px solid #294332;border-radius:10px}
+.chart-title small,.chart-foot{color:#829b8a}
+.chart-price{color:#b8edc5;text-shadow:0 0 18px #6fda9524}
+.analyst-panel{background:linear-gradient(160deg,#102017f2,#09130df5)}
+.analyst-heading{border-bottom-color:#a3d8b21b}
+.ai-mark{
+ background:linear-gradient(145deg,#234b32,#102619);
+ border:1px solid #5b9c6c66;border-radius:11px;
+ box-shadow:inset 0 1px #ffffff16,0 0 22px #65d58b20
+}
+.chat-message.assistant{background:linear-gradient(135deg,#14271a,#0d1b12);border-color:#365840}
+.chat-message.user{background:linear-gradient(135deg,#1b3825,#10251a);border-color:#4b7956}
+.chat-form{background:#08130c;border-color:#34533d;border-radius:12px}
+.chat-form textarea{background:transparent;color:#edf5ee}
+.chat-form:focus-within{border-color:#77c990;box-shadow:0 0 0 3px #72d18d12}
+.quick-actions button{background:#102018;border-color:#345640;color:#cfe9d5;border-radius:9px}
+.quick-actions button:hover{border-color:#83d49a;box-shadow:0 5px 20px #4fbd7620}
+.button{border-radius:9px}
+.button.primary{
+ color:#06120a;background:linear-gradient(135deg,#c3edcc 0%,#78d996 52%,#55bd7b 100%);
+ border:1px solid #b3e9c1;box-shadow:0 7px 25px #56c47b2b,inset 0 1px #ffffff75
+}
+.button.secondary{background:linear-gradient(145deg,#183021,#102017);border-color:#3c6548;color:#d9eee0}
+.button.ghost{color:#b8d9c1}
+.pill{border-color:#3b5c46}
+.pill.good{color:#b9f2c8;border-color:#57976b}
+.pill.warn{color:#d9d6a6;border-color:#777448}
+.premium-model-picker{background:linear-gradient(145deg,#14291b,#09150e);border-color:#466c50;box-shadow:inset 0 1px #ffffff10,0 7px 22px #0005}
+.premium-model-picker>span{color:#a9e9b8}
+.premium-model-picker select{color:#effff2!important}
+.risk-items span,.calc-market-line{background:#0b1910;border-color:#294532;color:#a8c0ae}
+.risk-items b,.calc-market-line b{color:#b7edc5}
+.simple-calc-output{background:linear-gradient(145deg,#173321,#0a160e);border-color:#426c4d;box-shadow:inset 0 1px #ffffff0d}
+.simple-calc-output strong{color:#c2f1cb;text-shadow:0 0 24px #72d58d2b}
+.site-footer{border-top-color:#8fcca31c;color:#819989}
+.live-dot,.status-orb{background:#8fe5a8;box-shadow:0 0 13px #8fe5a888}
+.brand-mark,.ai-mark{transition:box-shadow .3s ease,transform .3s ease}
+.brand:hover .brand-mark{transform:skew(-4deg) translateY(-1px);box-shadow:inset 0 1px #ffffff22,0 0 34px #75d99a48,0 10px 28px #0009}
+@media(prefers-reduced-motion:no-preference){
+ .live-dot{animation:zentrixLuxePulse 2.4s ease-in-out infinite}
+ .brand-mark{animation:zentrixLuxeGlow 7s ease-in-out infinite}
+}
+@keyframes zentrixLuxePulse{50%{opacity:.58;box-shadow:0 0 5px #8fe5a8}}
+@keyframes zentrixLuxeGlow{0%,100%{box-shadow:inset 0 1px #ffffff1c,0 0 22px #65d58b1b,0 8px 26px #0008}50%{box-shadow:inset 0 1px #ffffff24,0 0 34px #65d58b3c,0 8px 28px #0009}}
+@media(prefers-reduced-motion:reduce){body::before,.live-dot,.brand-mark{animation:none}}
+@media(max-width:600px){
+ .app-shell{padding-left:12px;padding-right:12px}
+ .brand-mark{width:36px;height:36px;font-size:23px}
+ .auth-card,.panel,.chart-panel,.analyst-panel,.calculator-panel{border-radius:13px}
+}
