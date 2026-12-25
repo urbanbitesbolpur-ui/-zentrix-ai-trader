@@ -772,6 +772,29 @@ function formatAnalystResponse(raw,symbol,prompt=""){
   const value=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"").replace(/\*\*/g,"").replace(/\`/g,"").trim();
   return value||"NO TRADE\n\n- No reliable analyst explanation was returned.\n- Wait for a verified assessment.";
 }
+function renderMarketEvidence(d){
+ const a=d.analysis||{},frames=a.timeframes||{},indicators=a.technical_indicators||{};
+ const lines=[(d.symbol||selectedSymbol())+" — MARKET EVIDENCE","Data quality: "+(d.data_quality||"unknown")+". This is analysis context, not an automatic trade recommendation."];
+ for(const tf of ["1d","4h","1h","30m","15m","5m","1m"]){
+  const frame=frames[tf],tech=indicators[tf];if(!frame&&!tech)continue;
+  const bias=frame?(frame.direction==="buy"?"bullish":frame.direction==="sell"?"bearish":frame.priorTrend||"mixed"):"unavailable";
+  let line=tf.toUpperCase()+": "+bias;
+  if(frame?.lastClose!==undefined)line+="; close "+frame.lastClose;
+  if(frame?.rangeHigh!==undefined&&frame?.rangeLow!==undefined)line+="; recent range "+frame.rangeLow+"–"+frame.rangeHigh;
+  if(tech?.ema){line+="; EMA20/50 "+(tech.ema.ema20??"—")+"/"+(tech.ema.ema50??"—");}
+  if(tech?.momentum?.rsi14!==null&&tech?.momentum?.rsi14!==undefined)line+="; RSI14 "+tech.momentum.rsi14;
+  if(tech?.momentum?.macd)line+="; MACD histogram "+tech.momentum.macd.histogram;
+  if(tech?.volatility?.atr14!==null&&tech?.volatility?.atr14!==undefined)line+="; ATR14 "+tech.volatility.atr14;
+  if(frame?.bullishMss)line+="; bullish MSS";
+  if(frame?.bearishMss)line+="; bearish MSS";
+  if(frame?.sweepLow)line+="; low sweep";
+  if(frame?.sweepHigh)line+="; high sweep";
+  lines.push(line+".");
+ }
+ lines.push("Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
+ lines.push("No trade verdict has been forced. Ask for a trade plan or entry assessment if you want that separate evaluation.");
+ return lines.join("\n");
+}
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
   const decision=String(d.decision||a.decision||"NO_TRADE").toUpperCase();
@@ -885,6 +908,7 @@ async function runAnalysis(prompt){
  const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader)\b/i.test(effectivePrompt);
  const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|price action|trendline|trend analysis)\b/i.test(effectivePrompt);
  const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt);
+ const explicitTradeDecision=/\b(?:should i (?:buy|sell|enter|trade)|trade plan|trade setup|setup candidate|buy signal|sell signal|buy candidate|sell candidate|entry (?:plan|level|price)|stop loss|take profit|long or short|go long|go short|enter (?:long|short)|is this a good trade|find (?:me )?a trade|trade opportunity|where (?:should|would) i enter)\b/i.test(effectivePrompt);
  const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
   addMessage("user","YOU",prompt);
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
@@ -968,7 +992,7 @@ async function runAnalysis(prompt){
     let aiText=String(data.analyst_response||"").trim();
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
+      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. For general market analysis, do not force a BUY/SELL/NO TRADE verdict; explain market condition, evidence, scenarios and invalidation naturally. Only provide a trade qualification when the user explicitly asks for an entry, setup or trade decision. For an explicit trade request, respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Use supplied technical_indicators when relevant; never invent indicator values. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(data);
       aiText=await askOpenRouter(fullAnalysisPrompt,symbol,partial=>{
         const body=wait.querySelector(".message-body");body.textContent=partial;$("chat-log").scrollTop=$("chat-log").scrollHeight;
@@ -979,7 +1003,11 @@ async function runAnalysis(prompt){
       console.warn("OpenRouter explanation failed; retaining deterministic engine explanation",providerError);
     }
     const engineVerdict=safeDecision==="WATCH"?"ENGINE VERDICT — WATCH / POTENTIAL SETUP; NOT AN ENTRY INSTRUCTION.":safeDecision==="INSUFFICIENT_DATA"?"ENGINE VERDICT — INSUFFICIENT DATA; NO TRADE CANDIDATE IS PERMITTED.":"ENGINE VERDICT — NO TRADE; DO NOT ENTER BASED ON THIS EXPLANATION.";
-    const responseText=aiText ? (marketMode ? engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic engine verdict is authoritative and cannot be changed by the AI model." : aiText) : renderAnalysis(data);
+    const responseText=aiText
+      ? (marketMode
+        ? (explicitTradeDecision?engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic trade-safety gate is authoritative and cannot be upgraded by the AI model.":formatAnalystResponse(aiText,symbol,prompt))
+        : aiText)
+      : (marketMode&&!explicitTradeDecision?renderMarketEvidence(data):renderAnalysis(data));
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
     if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(selectedAIModelName()+" is unavailable; deterministic chart analysis is shown.")+"</p>";
   }catch(err){wait.querySelector(".message-body").textContent=(marketMode?"NO TRADE — request failed safely: ":"The selected AI model could not respond: ")+(err.message||"Unknown error");}
