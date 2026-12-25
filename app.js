@@ -38,9 +38,30 @@ function formatMessageHtml(text){
  flush();close();return out.join("")||"<p>No response content was returned.</p>";
 }
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
+const ZENTRIX_AI_MODELS={
+ "openai/gpt-6-luna":"GPT-6 Luna",
+ "anthropic/claude-opus-5-6":"Claude Opus 5.6",
+ "anthropic/claude-fable-5-2":"Claude Fable 5.2",
+ "openai/gpt-6.2-sol":"GPT-6.2 Sol",
+ "anthropic/claude-sonnet-5-5":"Claude Sonnet 5.5",
+ "openai/gpt-6.3-astra":"GPT-6.3 Astra"
+};
+function selectedAIModel(){
+ const select=$("ai-model");
+ const saved=localStorage.getItem("zentrix_ai_model");
+ const model=select?.value||saved;
+ return Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,model)?model:"anthropic/claude-sonnet-5-5";
+}
+function selectedAIModelName(){return ZENTRIX_AI_MODELS[selectedAIModel()]||"AI model";}
 async function askPuter(prompt){
  if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
- const response=await window.puter.ai.chat(prompt,{model:"anthropic/claude-sonnet-5-6",normalize:true});
+ const model=selectedAIModel();
+ let response;
+ try{response=await window.puter.ai.chat(prompt,{model,normalize:true});}
+ catch(firstError){
+  // Some Puter model adapters do not implement normalize; retry once without that option.
+  response=await window.puter.ai.chat(prompt,{model});
+ }
  const content=response?.message?.content;
  let answer="";
  if(typeof content==="string")answer=content.trim();
@@ -49,7 +70,7 @@ async function askPuter(prompt){
  else if(typeof response?.message?.text==="string")answer=response.message.text.trim();
  if(!answer){
   const detail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"No text content was present in the Puter response.";
-  throw new Error("Claude returned no readable text. "+detail);
+  throw new Error(selectedAIModelName()+" returned no readable text. "+detail);
  }
  return answer;
 }
@@ -507,13 +528,13 @@ async function runAnalysis(prompt){
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
-      setAnalysisStage("Claude is explaining the verified market structure…",true);
+      setAnalysisStage("${selectedAIModelName()} is explaining the verified market structure…",true);
       const claudePrompt="You are ZENTRIX, a professional ICT/SMC multi-timeframe market analyst. The deterministic engine below is the sole factual source. Never invent prices, candles, news, volume, order flow, entries, stops, targets or broker specifications. The engine's decision is authoritative: never upgrade NO_TRADE or INSUFFICIENT_DATA. A WATCH is only a candidate, never an instruction to enter. Explain market structure independently from trade qualification. Use concise headings and bullets. Include a separate concise read for each available timeframe (1m, 5m, 15m, 30m, 1h, 4h, 1d), important actual BSL/SSL, range high/low and equilibrium values, bullish and bearish scenarios, trade qualification, and invalidation/next action. If there is NO TRADE, still provide a useful full market read. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.\n\nUSER REQUEST: "+analysisRequestPrompt+"\n\nVERIFIED ENGINE OUTPUT (ONLY SOURCE OF MARKET FACTS):\n"+JSON.stringify({symbol:data.symbol,decision:data.decision,grade:data.grade,score:data.score,data_quality:data.data_quality,mandatory_conditions_passed:data.mandatory_conditions_passed,checks:data.checks,analysis:data.analysis,execution_mode:data.execution_mode,note:data.note});
       aiText=await askPuter(claudePrompt);
       data.ai_status="available";
     }catch(puterError){
       data.ai_status="puter_unavailable";
-      console.warn("Claude via Puter unavailable; retaining deterministic engine explanation",puterError);
+      console.warn("Selected model via Puter unavailable; retaining deterministic engine explanation",puterError);
     }
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
     const responseText=aiText ? (marketMode ? formatAnalystResponse(aiText,symbol,prompt) : aiText) : renderAnalysis(data);
