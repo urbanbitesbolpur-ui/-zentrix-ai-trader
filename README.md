@@ -1,17 +1,28 @@
 # ZENTRIX AI TRADER
 
-A mobile-first market-intelligence dashboard backed by the existing Supabase project.
+A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses market data and explains evidence; the user makes every execution decision manually outside the app.
 
 ## Current capabilities
-- Supabase email/password authentication.
-- Backend health/status via the authenticated `zentrix-status` Edge Function.
-- Account-scoped counts for stored market data, analysis runs, trade plans and unread alerts.
-- Provider configuration and terms-verification status.
-- Latest stored market records with timestamps and data-quality labels.
-- Explicit risk protocol and manual-execution-only positioning.
+- Supabase email/password authentication and owner-restricted workspace access.
+- Multi-timeframe market analysis, technical indicators, market-structure evidence and chart annotations.
+- OpenRouter-powered natural-language conversation and analysis explanations.
+- Twelve Data price feed integration, including a live tick stream for supported symbols.
+- Economic-calendar ingestion and data-quality / freshness checks.
+- Manual chart drawing tools, saved conversations and an illustrative risk calculator.
+- Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
+
+## Live data status (checked 26 December 2026)
+- Twelve Data is marked connected in Supabase; display rights and exact symbol coverage remain subject to the user's provider plan.
+- The economic calendar provider is marked connected, but its terms-verification flag is still false. Calendar freshness alone must not be treated as proof of licensing or complete coverage.
+- The database currently contains 11,717 stored candle records across 9 symbols and 31 symbol/timeframe combinations. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
+- OANDA v20 and MT5 broker feeds are not configured. They are not required for the current analysis-only product scope.
 
 ## Important limitations
-This frontend does not create a live market feed. The current Supabase provider records are not configured and the market-data table is empty. The dashboard must show that state rather than invent prices. Broker specifications and licensed market/news data integrations are still required.
+- The selected data provider is not a broker execution feed. Quotes may differ from a future execution venue.
+- The lot-size calculator is illustrative only because no verified broker contract specifications are connected. Do not use its output as a live order size.
+- The current OHLC feed does not provide trusted exchange volume / order-flow fields. VWAP, OBV, volume profile, footprint, CVD and institutional order flow are therefore not calculated.
+- Elliott Wave, harmonic patterns and Wyckoff are qualitative-only until deterministic validation modules and historical tests exist.
+- Candle countdowns are based on the latest feed candle timestamps. If the timestamp is stale or no valid next candle can be inferred, the clock should show unavailable rather than invent a countdown.
 
 No service-role key or secret key belongs in this repository. `config.js` contains only the Supabase publishable key, which is intended for public clients; Row Level Security and authenticated Edge Functions remain essential.
 
