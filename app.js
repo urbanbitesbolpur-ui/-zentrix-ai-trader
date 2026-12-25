@@ -190,7 +190,7 @@ async function runAnalysis(prompt){
       if(error?.context&&typeof error.context.json==="function"){
         try{const body=await error.context.json();message=body?.instruction||body?.error||body?.message||message;}catch(_){}
       }
-      wait.querySelector("p").textContent="ZENTRIX COULDN’T COMPLETE THE ANALYSIS\\n\\n"+message+"\\n\\nNo trade decision was generated. No order was placed.";
+      wait.querySelector("p").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
       return;
     }
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
