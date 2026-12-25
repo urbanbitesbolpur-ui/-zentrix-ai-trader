@@ -30,7 +30,7 @@
 </div>
 <div class="bottom-grid"><section class="panel status-panel"><div class="panel-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>Feed status</h2></div><span id="feed-pill" class="pill warn">CHECKING</span></div><p id="feed-detail" class="muted-copy">Checking the private market-data connection and latest successful sync. No prices are approved until provider status and candle freshness are checked.</p></section></div>
 <section class="calculator-panel panel" id="position-calculator">
- <div class="calculator-head"><div><p class="eyebrow">RISK ENGINE</p><h2>Lot size calculator</h2><p class="muted-copy">Illustrative sizing only. Your MT5 broker contract specifications are not configured yet.</p></div><span class="pill warn">BROKER NOT VERIFIED</span></div>
+ <div class="calculator-head"><div><p class="eyebrow">RISK ENGINE</p><h2>Lot size calculator</h2><p class="muted-copy">Illustrative sizing only. No broker account is connected or required for market analysis.</p></div><span class="pill warn">NO BROKER LINKED</span></div>
  <div class="simple-calc">
   <div class="simple-calc-inputs">
    <label>Account balance (USD)<input id="calc-balance" type="number" min="0" step="any" value="1000"></label>
@@ -40,10 +40,10 @@
   </div>
   <div class="simple-calc-output"><small>ILLUSTRATIVE LOT ESTIMATE</small><strong id="calc-lots">—</strong><p id="calc-lot-detail">Enter the stop distance to calculate.</p><div class="simple-calc-stats"><span>Risk amount <b id="calc-risk-amount">$5.00</b></span><span>Estimated risk at this size <b id="calc-risk-actual">—</b></span><span>Value per pip / point (1 lot) <b id="calc-pip-value">—</b></span></div></div>
  </div>
- <p class="calc-disclaimer">Uses assumed contract values and a USD account; no verified broker specifications are currently stored for this account. The displayed lot estimate is not suitable for live order sizing. Configure the actual MT5 contract size, tick size/value, minimum volume and volume step first. This tool does not place orders.</p>
+ <p class="calc-disclaimer">Uses assumed contract values and a USD account; no verified broker specifications are currently stored for this account. The displayed lot estimate is not suitable for live order sizing. No broker contract specifications are linked. Do not use this estimate for live order sizing. This tool does not place orders.</p>
 </section></section>
 </main><footer class="site-footer">ZENTRIX AI <span>•</span> Evidence before execution</footer>
 </div>
 
-<script type="module" src="./app.js?v=zentrix-oanda-chart-tools-chat-delete-20261226-v2"></script>
+<script type="module" src="./app.js?v=zentrix-market-analysis-only-20261226-v3"></script>
 </body></html>
