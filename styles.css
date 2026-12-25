@@ -532,3 +532,7 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
  .chat-control-row .analyse-button{grid-column:1/-1}
  .timeframes button{font-size:8px}
 }
+
+/* Live candle clock and streaming status */
+.candle-countdown{display:inline-flex;align-items:center;white-space:nowrap;padding:5px 8px;border:1px solid #365b35;border-radius:7px;background:#101d12;color:#b8f58a;font:700 9px "DM Mono",monospace;letter-spacing:.04em}
+@media(max-width:600px){.chart-title-actions{gap:6px}.chart-price{font-size:14px}.candle-countdown{font-size:8px;padding:4px 6px}}
