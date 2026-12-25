@@ -1179,7 +1179,7 @@ function calcChartPrice(){const v=Number(($("chart-price")?.textContent||"").rep
 function calculatePosition(){
  const symbol=selectedSymbol(),spec=calcDefaults[symbol],balance=calcNum("balance"),riskPct=calcNum("risk"),distance=calcNum("stop-distance");
  $("calc-market-name").textContent=symbol;
- $("calc-market-spec").textContent=spec?spec.note:"No configured contract preset for this market.";
+ $("calc-market-spec").textContent=spec?spec.note+" · Illustrative only; not verified against your broker.":"No configured contract preset for this market.";
  $("calc-risk-amount").textContent=balance>0&&riskPct>0?"$"+fmt(balance*riskPct/100,2):"—";
  if(!spec||balance<=0||riskPct<=0||riskPct>5||distance<=0){
   $("calc-lots").textContent="—";$("calc-risk-actual").textContent="—";$("calc-pip-value").textContent="—";
@@ -1192,7 +1192,7 @@ function calculatePosition(){
  const lots=Math.floor(rawLots/spec.step+1e-9)*spec.step,rounded=Number(lots.toFixed(6)),actual=rounded*distance*pipValue;
  $("calc-lots").textContent=rounded>=spec.min?fmt(rounded,3):"NO VALID LOT";
  $("calc-risk-actual").textContent="$"+fmt(actual,2);$("calc-pip-value").textContent="$"+fmt(pipValue,4);
- $("calc-lot-detail").textContent=rounded>=spec.min?"Risk capped at "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" units/contracts":"Calculated size is below the assumed broker minimum of "+spec.min+" lot.";
+ $("calc-lot-detail").textContent=rounded>=spec.min?"Illustrative estimate only · assumed risk "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" assumed units/contracts. No verified MT5 broker specification is configured; do not use this as a live order size.":"Illustrative size is below the assumed broker minimum of "+spec.min+" lot. Broker settings are not verified.";
 }
 const calcProfileKey="zentrix_calc_profile_v1";
 try{
