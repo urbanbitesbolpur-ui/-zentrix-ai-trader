@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
-let chartResizeObserver=null, lastSyncAt=0, syncInFlight=null, chartHasData=false;
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
@@ -63,8 +63,18 @@ async function loadChart(){
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
-  if(syncInFlight){await syncInFlight;if(timeframe)return syncMarket(symbol,reason,timeframe);return {ok:true,queued:false};}
-  if(!["manual","timeframe-change","symbol-change"].includes(reason)&&Date.now()-lastSyncAt<45000)return {ok:true,cached:true};
+  if(syncInFlight)return syncInFlight;
+  const now=Date.now();
+  if(now<syncBlockedUntil){
+    $("feed-label").textContent="SYNC PAUSED";
+    $("feed-detail").textContent="Twelve Data recently rate-limited this feed. Zentrix is pausing refresh attempts to protect the free API allowance. Existing candles remain available with their original timestamps.";
+    return null;
+  }
+  if(now-lastSyncAttemptAt<60000){
+    $("feed-label").textContent="USING STORED CANDLES";
+    return {ok:true,cached:true};
+  }
+  lastSyncAttemptAt=now;
   const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
   $("feed-label").textContent="UPDATING MARKET DATA";
   syncInFlight=(async()=>{
@@ -72,13 +82,16 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:timeframe?{symbol,timeframe}:{symbol}});
       if(error)throw new Error(error.message||"Twelve Data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
-      lastSyncAt=Date.now();
+      lastSyncAt=Date.now();syncBlockedUntil=0;
       await loadChart();await loadFeedStatus();
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
       return data;
     }catch(err){
-      $("feed-label").textContent="SYNC FAILED";
-      addMessage("assistant","DATA FEED","Twelve Data sync failed: "+(err.message||"Unknown error")+". Existing candles, if any, remain labelled by their actual timestamps.");
+      const message=err.message||"Unknown error";
+      syncBlockedUntil=Date.now()+180000;
+      $("feed-label").textContent="SYNC PAUSED";
+      $("feed-detail").textContent="Twelve Data refresh paused for 3 minutes after a provider error: "+message+". Existing candles remain available with their original timestamps.";
+      if(reason==="manual")addMessage("assistant","DATA FEED","Twelve Data could not refresh right now. Zentrix has paused further requests for 3 minutes to avoid exhausting the free API allowance. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
