@@ -362,7 +362,7 @@ async function runAnalysis(prompt){
   const symbol=selectedSymbol();
   const priorUserMessages=[...document.querySelectorAll(".chat-message.user .message-body")].map(el=>el.textContent.trim()).filter(Boolean);
   const previousTradingIntent=[...priorUserMessages].reverse().find(text=>/\b(?:long|short)\b/i.test(text)&&/\b(?:go|enter|take|should|point|entry|position)\b/i.test(text));
-  const isBareSymbol=/^[A-Z0-9._/-]{3,24}$/i.test(prompt.trim())&&Boolean(instruments.some(x=>String(x.symbol||x).toUpperCase()===prompt.trim().toUpperCase()));
+  const isBareSymbol=/^[A-Z0-9._/-]{3,24}$/i.test(prompt.trim())&&Array.from($("symbol").options).some(option=>option.value.toUpperCase()===prompt.trim().toUpperCase());
   const effectivePrompt=isBareSymbol&&previousTradingIntent?previousTradingIntent+" Asset: "+symbol:prompt;
   const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt));addMessage("user","YOU",prompt);
   if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
