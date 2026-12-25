@@ -404,8 +404,8 @@ function calculatePosition(){
  const quote=spec?.quote||"quote";
  if(!validBase){
   status.textContent="CHECK INPUTS";status.className="pill warn";
-  ["lots","units","risk-amount","risk-pct","stop-pips","pip-value","margin","margin-pct","profit","rr","total-loss","target-pips","free-margin"].forEach(id=>{$("calc-"+id).textContent="—";});
-  $("calc-spec-status").textContent="Complete valid levels and broker specs";return;
+  ["lots","units","risk-amount","risk-pct","stop-pips","pip-value","margin","margin-pct","profit","rr","total-loss","target-pips","free-margin","margin-level"].forEach(id=>{$("calc-"+id).textContent="—";});
+  $("calc-spec-status").textContent=entry>0&&stop>0&&!stopOnCorrectSide?(direction==="buy"?"BUY stop-loss must be below entry":"SELL stop-loss must be above entry"):"Complete valid levels and broker specs";return;
  }
  const stopPips=Math.abs(entry-stop)/pip,targetPips=target>0&&targetOnCorrectSide?Math.abs(target-entry)/pip:NaN;
  const pipValuePerLot=contract*pip*conversion,costPips=spread+slippage;
