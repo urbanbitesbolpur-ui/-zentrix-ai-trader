@@ -368,7 +368,9 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
     const activeRequest=syncInFlight;
     const completed=await activeRequest;
     if(!completed?.ok)return null;
-    if(completed.symbol===symbol&&(!timeframe?!completed.timeframe:completed.timeframe===timeframe))return completed;
+    const wanted=Array.isArray(timeframe)?timeframe:timeframe?[timeframe]:["1m","5m","1h"];
+    const done=Array.isArray(completed.timeframes)?completed.timeframes:completed.timeframe?[completed.timeframe]:[];
+    if(completed.symbol===symbol&&wanted.every(tf=>done.includes(tf)))return completed;
     return syncMarket(symbol,reason,timeframe);
   }
   const now=Date.now();
@@ -386,7 +388,8 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   $("feed-label").textContent="UPDATING MARKET DATA";
   syncInFlight=(async()=>{
     try{
-      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:timeframe?{symbol,timeframe}:{symbol}});
+      const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
+      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
       if(error)throw new Error(error.message||"Twelve Data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
@@ -727,12 +730,11 @@ async function runAnalysis(prompt){
        overlaysEnabled=false;
        drawChartOverlays();
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
-       for(const tf of requiredFrames){
-         setAnalysisStage("Checking "+symbol+" "+tf+" data freshness…",true);wait.querySelector(".message-body").textContent="Checking stored "+tf+" candles…";
-         const synced=await syncMarket(symbol,"analysis",tf);
-         if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
-         wait.querySelector(".message-body").textContent=synced.cached?"Using already-fresh "+tf+" candles.":"Updated "+tf+" candles successfully.";
-       }
+       setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
+       wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
+       const synced=await syncMarket(symbol,"analysis",requiredFrames);
+       if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed across all required timeframes. Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
+       wait.querySelector(".message-body").textContent=synced.cached?"All required timeframe candles were already fresh.":"The requested timeframe refresh completed.";
        await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");
