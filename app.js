@@ -149,7 +149,7 @@ function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverla
 function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
 
 
-let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
+let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorStatusLabel='AI is working',aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
  if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
@@ -167,7 +167,7 @@ function pointAtScreen(x,y){
  return {time:typeof time==="number"?time:Math.floor(Date.UTC(time.year,time.month-1,time.day)/1000),price:Number(price)};
 }
 function setAICursorStatus(label,started=aiCursorStartedAt){
- const el=$("ai-cursor-status");if(!el)return;
+ aiCursorStatusLabel=label;const el=$("ai-cursor-status");if(!el)return;
  const elapsed=Math.max(0,(performance.now()-started)/1000);
  el.textContent=label+" · "+elapsed.toFixed(1)+"s";
  if(!aiCursorMoving&&aiCursorAnchor&&aiCursorNode){const p=cursorPoint(aiCursorAnchor.time,aiCursorAnchor.price);if(p){aiCursorNode.style.transform="translate("+p.x+"px,"+p.y+"px)";aiCursorNode._zentrixPoint=p;}}
@@ -175,7 +175,7 @@ function setAICursorStatus(label,started=aiCursorStartedAt){
 function showAICursor(label="AI is working"){
  const node=ensureAICursor();if(!node)return;
  aiCursorStartedAt=performance.now();node.classList.add("is-active");node.style.opacity="1";setAICursorStatus(label);
- if(aiCursorTicker)clearInterval(aiCursorTicker);aiCursorTicker=setInterval(()=>setAICursorStatus(label),100);
+ if(aiCursorTicker)clearInterval(aiCursorTicker);aiCursorTicker=setInterval(()=>setAICursorStatus(aiCursorStatusLabel),100);
 }
 function hideAICursor(){
  ++aiCursorRun;aiCursorAnchor=null;aiCursorMoving=false;if(aiCursorTicker){clearInterval(aiCursorTicker);aiCursorTicker=null;}
@@ -472,9 +472,17 @@ function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
  const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep|structure)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
  if(!(show||why||hide)||!(ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
- if(hide){overlayFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;}
+ if(hide){
+  const nextFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";
+  const drawings=currentTimeframeDrawings();
+  const target=drawings.find(d=>d.type==="event"&&Number.isFinite(Number(d.time))&&Number.isFinite(Number(d.price)))||drawings.find(d=>Number.isFinite(Number(d.startTime))&&Number.isFinite(Number(d.price)));
+  const erase=()=>{overlayFilter=nextFilter;if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();hideAICursor();};
+  if(chartHasData&&target){showAICursor("Erasing chart markings");animateCursorTo({time:Number(target.time??target.startTime),price:Number(target.price??target.priceHigh??target.priceLow)},"Erasing chart markings",480).then(erase).catch(erase);}else erase();
+  addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;
+ }
  overlaysEnabled=true;overlayFilter=/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";drawChartOverlays();
  const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"):d.type===overlayFilter);
+ if(!why&&matches.length&&chartHasData){animateAIDrawings().then(()=>setTimeout(hideAICursor,450)).catch(error=>{console.warn("ZENTRIX cursor animation failed safely:",error);hideAICursor();});}
  if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
  else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
  return true;
