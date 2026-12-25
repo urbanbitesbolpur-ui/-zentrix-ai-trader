@@ -6,7 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null;
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 function candleOpenTime(row,timeframe=activeTf){const raw=row?.raw_metadata?.candle_open;const parsed=raw?Date.parse(raw):NaN;const observed=Date.parse(row?.observed_at);const ms=Number.isFinite(parsed)?parsed:(Number.isFinite(observed)?observed-(tfSeconds[timeframe]||60)*1000:NaN);return Number.isFinite(ms)?Math.floor(ms/1000):NaN;}
@@ -18,15 +18,19 @@ function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-em
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
 function subscribeMarketData(){
   if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
+  pendingRealtimeRow=null;
   if(!currentSession)return;
   const symbol=selectedSymbol();
   marketDataChannel=supabase.channel("zentrix-market-"+symbol)
     .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
       if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
+      const incoming=payload.new;
+      if(!pendingRealtimeRow||Date.parse(incoming.observed_at)>Date.parse(pendingRealtimeRow.observed_at))pendingRealtimeRow=incoming;
       if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
       realtimeReloadTimer=setTimeout(()=>{
+        const newest=pendingRealtimeRow;pendingRealtimeRow=null;
         if(latestAnalysis)latestAnalysis.stale=true;
-        try{applyRealtimeCandle(payload.new);chart?.timeScale().scrollToRealTime();}
+        try{applyRealtimeCandle(newest);chart?.timeScale().scrollToRealTime();}
         catch(_){loadChart();}
         const status=$("chart-overlay-status");if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
       },100);
@@ -133,11 +137,12 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
 }
 async function loadLatestAnalysis(symbol=selectedSymbol()){
   if(!currentSession)return;
-  const {data,error}=await supabase.from("analysis_runs")
+  const {data:rows,error}=await supabase.from("analysis_runs")
     .select("instrument_symbol,decision,grade,health_score,data_quality,analysis,created_at")
-    .eq("instrument_symbol",symbol).order("created_at",{ascending:false}).limit(1).maybeSingle();
+    .eq("instrument_symbol",symbol).order("created_at",{ascending:false}).limit(20);
   if(error){console.warn("Saved chart analysis could not be restored",error.message);return;}
-  if(!data?.analysis?.timeframes){latestAnalysis=null;drawChartOverlays();return;}
+  const data=(rows||[]).find(row=>row.analysis?.timeframes&&Object.keys(row.analysis.timeframes).length>0);
+  if(!data){latestAnalysis=null;drawChartOverlays();return;}
   latestAnalysis={
     symbol:data.instrument_symbol,decision:data.decision,grade:data.grade,score:data.health_score,
     data_quality:data.data_quality,analysis:data.analysis,created_at:data.created_at,stale:true
