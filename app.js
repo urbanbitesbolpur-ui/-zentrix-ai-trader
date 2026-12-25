@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
-let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
+let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, chartMode="tradingview", tvWidget=null, tvScriptPromise=null;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -19,7 +19,7 @@ function subscribeMarketData(){
   if(!currentSession)return;
   const symbol=selectedSymbol();
   marketDataChannel=supabase.channel("zentrix-market-"+symbol)
-    .on("postgres_changes",{event:"INSERT",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
+    .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
       if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
       if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
       realtimeReloadTimer=setTimeout(async()=>{
@@ -30,7 +30,62 @@ function subscribeMarketData(){
       },250);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();subscribeMarketData();loadFeedStatus().then(()=>loadChart()).then(()=>syncMarket(selectedSymbol(),"initial"));}
+function tradingViewSymbol(symbol){
+  const map={XAUUSD:"OANDA:XAUUSD",XAGUSD:"OANDA:XAGUSD",EURUSD:"OANDA:EURUSD",GBPUSD:"OANDA:GBPUSD",USDJPY:"OANDA:USDJPY",BTCUSD:"BITSTAMP:BTCUSD",ETHUSD:"BITSTAMP:ETHUSD"};
+  return map[symbol]||"OANDA:"+symbol;
+}
+function tradingViewInterval(tf){return ({"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"})[tf]||"1";}
+function loadTradingViewScript(){
+  if(window.TradingView)return Promise.resolve();
+  if(tvScriptPromise)return tvScriptPromise;
+  tvScriptPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="https://s3.tradingview.com/tv.js";script.async=true;
+    script.onload=()=>window.TradingView?resolve():reject(new Error("TradingView widget library did not initialize"));
+    script.onerror=()=>reject(new Error("TradingView chart could not be loaded. Check your connection."));
+    document.head.appendChild(script);
+  });
+  return tvScriptPromise;
+}
+async function renderTradingView(){
+  const host=$("tv-live-chart");if(!host)return;
+  host.innerHTML='<div class="tv-loading">Connecting to TradingView chart…</div>';
+  try{
+    await loadTradingViewScript();
+    if(chartMode!=="tradingview")return;
+    host.innerHTML="";
+    tvWidget=new TradingView.widget({
+      autosize:true, symbol:tradingViewSymbol(selectedSymbol()), interval:tradingViewInterval(activeTf),
+      timezone:"Asia/Kolkata", theme:"dark", style:"1", locale:"en",
+      toolbar_bg:"#0d1726", enable_publishing:false, allow_symbol_change:true,
+      hide_top_toolbar:false, hide_legend:false, save_image:false,
+      details:true, hotlist:false, calendar:false, withdateranges:true,
+      container_id:"tv-live-chart",
+      overrides:{"paneProperties.background":"#0a111b","paneProperties.backgroundType":"solid","mainSeriesProperties.showCountdown":true},
+      studies:[], support_host:"https://www.tradingview.com"
+    });
+    $("chart-symbol").textContent=tradingViewSymbol(selectedSymbol());
+    $("chart-meta").textContent="TradingView hosted market chart · provider availability varies";
+    $("chart-overlay-status").textContent="Live chart is hosted by TradingView; Zentrix ICT / SMC drawings remain in Zentrix Chart mode.";
+    $("chart-price").textContent="TradingView live chart";
+    $("chart-time").textContent="Chart timezone: Asia/Kolkata";
+  }catch(err){
+    host.innerHTML='<div class="tv-loading tv-error">'+esc(err.message||"TradingView chart unavailable")+'</div>';
+  }
+}
+function setChartMode(mode){
+  chartMode=mode==="tradingview"?"tradingview":"zentrix";
+  $("tv-live-chart").classList.toggle("hidden",chartMode!=="tradingview");
+  $("chart").classList.toggle("hidden",chartMode!=="zentrix");
+  $("chart-mode-tv").classList.toggle("active",chartMode==="tradingview");
+  $("chart-mode-zen").classList.toggle("active",chartMode==="zentrix");
+  $("chart-refresh").classList.toggle("hidden",chartMode!=="zentrix");
+  $("overlay-toggle").classList.toggle("hidden",chartMode!=="zentrix");
+  if(chartMode==="tradingview")renderTradingView();
+  else{initChart();loadChart();}
+}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");setChartMode("tradingview");subscribeMarketData();loadFeedStatus().then(()=>syncMarket(selectedSymbol(),"initial"));}
+
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
 $("signout").addEventListener("click",async()=>{if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;showAuth();});
@@ -45,6 +100,17 @@ function initChart(){
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
   if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});chartResizeObserver.observe(host);}
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});
+}
+function applyRealtimeCandle(row){
+  if(!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
+  const time=Math.floor(new Date(row.observed_at).getTime()/1000);
+  const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
+  if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v)))return;
+  candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});
+  $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
+  $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+  latestAnalysis=null;drawChartOverlays();
+  const status=$("chart-overlay-status");if(status)status.textContent="Market candle updated · rerun Analyse to refresh ICT / SMC marks";
 }
 async function loadChart(){
   if(!currentSession)return;
@@ -103,7 +169,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       if(error)throw new Error(error.message||"Twelve Data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
-      await loadChart();await loadFeedStatus();
+      if(chartMode==="zentrix")await loadChart();await loadFeedStatus();
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
       return data;
     }catch(err){
@@ -112,7 +178,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       $("feed-label").textContent="SYNC PAUSED";
       $("feed-detail").textContent="Twelve Data refresh paused for 3 minutes after a provider error: "+message+". Existing candles remain available with their original timestamps.";
       if(reason==="manual")addMessage("assistant","DATA FEED","Twelve Data could not refresh right now. Zentrix has paused further requests for 3 minutes to avoid exhausting the free API allowance. Existing candles are unchanged.");
-      await loadChart();return null;
+      if(chartMode==="zentrix")await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
   return syncInFlight;
@@ -131,7 +197,7 @@ async function loadFeedStatus(){
   if(!ready){$("feed-detail").textContent=recent?"Recent reference candles are available, but provider terms are not approved for external app display. No trade candidate will be authorized from this source.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
   drawChartOverlays();
 }
-$("symbol").addEventListener("change",async()=>{chartHasData=false;subscribeMarketData();await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("symbol").addEventListener("change",async()=>{chartHasData=false;subscribeMarketData();if(chartMode==="tradingview")renderTradingView();else await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
@@ -145,7 +211,7 @@ document.addEventListener("visibilitychange",()=>{
     loadChart();
   }
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;if(chartMode==="tradingview")renderTradingView();else loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 
 function currentTimeframeDrawings(){return latestAnalysis&&latestAnalysis.symbol===selectedSymbol()?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];}
 function drawChartOverlays(){
@@ -333,3 +399,6 @@ const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace
 // Suggested prompts are shortcuts into the same verified analysis workflow.
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt; $("chat-form").requestSubmit(); }));
 $("overlay-toggle")?.addEventListener("click",()=>{overlaysEnabled=!overlaysEnabled;$("overlay-toggle").textContent=overlaysEnabled?"ICT / SMC ON":"ICT / SMC OFF";drawChartOverlays();});
+
+$("chart-mode-tv")?.addEventListener("click",()=>setChartMode("tradingview"));
+$("chart-mode-zen")?.addEventListener("click",()=>setChartMode("zentrix"));
