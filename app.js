@@ -113,7 +113,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
     $("feed-detail").textContent="Twelve Data recently rate-limited this feed. Zentrix is pausing refresh attempts to protect the free API allowance. Existing candles remain available with their original timestamps.";
     return null;
   }
-  if(now-lastSyncAttemptAt<60000){
+  if(reason==="auto"&&now-lastSyncAttemptAt<60000){
     $("feed-label").textContent="USING STORED CANDLES";
     return {ok:true,cached:true};
   }
