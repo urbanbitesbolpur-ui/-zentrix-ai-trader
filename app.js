@@ -39,8 +39,8 @@ function formatMessageHtml(text){
  flush();close();return out.join("")||"<p>No response content was returned.</p>";
 }
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
-const ZENTRIX_DEFAULT_AI_MODEL="qwen/qwen3.8-max:free";
-const ZENTRIX_AI_MODELS={"qwen/qwen3.8-max:free":"Qwen3.8 Max Free","moonshotai/kimi-k3.1-pro":"Kimi K3.1 Pro","anthropic/claude-sonnet-4.6":"Claude Sonnet 4.6"};
+const ZENTRIX_DEFAULT_AI_MODEL="moonshotai/kimi-k3.1-pro";
+const ZENTRIX_AI_MODELS={"qwen/qwen3.8-max:free":"Qwen3.8 Max Free","moonshotai/kimi-k3.1-pro":"Kimi K3.1 Pro"};
 function selectedAIChoice(){
  const select=$("ai-choice");const raw=select?.value||"";
  const split=raw.indexOf("|");
@@ -690,8 +690,8 @@ async function runAnalysis(prompt){
     let aiText=String(data.analyst_response||"").trim();
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const claudePrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
-      const fullAnalysisPrompt=claudePrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
+      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
+      const fullAnalysisPrompt=analystPrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
       aiText=await askOpenRouter(fullAnalysisPrompt,symbol);
       data.ai_status="available";
     }catch(providerError){
@@ -765,10 +765,10 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
-let savedRouterModel=null,modelPickerV2=false;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");modelPickerV2=localStorage.getItem("zentrix_model_picker_v2")==="1";}catch(_){}
-if(!modelPickerV2){
- if(savedRouterModel==="anthropic/claude-sonnet-4.6"||!Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedRouterModel)) savedRouterModel=ZENTRIX_DEFAULT_AI_MODEL;
- try{localStorage.setItem("zentrix_openrouter_model",savedRouterModel);localStorage.setItem("zentrix_model_picker_v2","1");}catch(_){}
+let savedRouterModel=null,modelPickerV3=false;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");modelPickerV3=localStorage.getItem("zentrix_model_picker_v3")==="1";}catch(_){}
+if(!modelPickerV3){
+ if(!Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedRouterModel)) savedRouterModel=ZENTRIX_DEFAULT_AI_MODEL;
+ try{localStorage.setItem("zentrix_openrouter_model",savedRouterModel);localStorage.setItem("zentrix_model_picker_v3","1");}catch(_){}
 }
 const aiChoice=$("ai-choice");
 if(aiChoice){
