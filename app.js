@@ -22,12 +22,14 @@ function subscribeMarketData(){
     .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
       if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
       if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
-      realtimeReloadTimer=setTimeout(async()=>{
+      realtimeReloadTimer=setTimeout(()=>{
         latestAnalysis=null;
-        await loadChart();
-        chart?.timeScale().scrollToRealTime();
-        const status=$("chart-overlay-status");if(status)status.textContent="New candle received · run Analyse to refresh ICT / SMC marks";
-      },250);
+        if(chartMode==="zentrix"){
+          try{applyRealtimeCandle(payload.new);chart?.timeScale().scrollToRealTime();}
+          catch(_){loadChart();}
+          const status=$("chart-overlay-status");if(status)status.textContent="Market candle updated · run Analyse to refresh ICT / SMC marks";
+        }
+      },100);
     }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
 }
 function tradingViewSymbol(symbol){
