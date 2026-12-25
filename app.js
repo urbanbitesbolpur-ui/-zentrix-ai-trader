@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
-let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null;
+let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
 let userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
@@ -414,7 +414,7 @@ async function runAnalysis(prompt){
   const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt)||chartActionFollowup);
   const analysisRequestPrompt=chartActionFollowup?"Analyse "+symbol+" across all available timeframes and automatically draw the verified ICT/SMC levels on the chart. User request: "+prompt:effectivePrompt;
   addMessage("user","YOU",prompt);
-  if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
+  if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
   try{
     if(chartAccessQuestion){wait.querySelector(".message-body").textContent=await getChartAccessAnswer(symbol);return;}
@@ -462,7 +462,14 @@ async function runAnalysis(prompt){
     wait.querySelector(".message-body").innerHTML=formatMessageHtml(responseText);
     if(marketMode&&data.ai_status&&data.ai_status!=="available")wait.querySelector(".message-body").innerHTML+="<p class=\"message-note\">AI explanation service: "+esc(data.ai_status==="not_configured"?"not configured; deterministic chart analysis is shown.":"temporarily unavailable; deterministic chart analysis is shown.")+"</p>";
   }catch(err){wait.querySelector(".message-body").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
-  finally{busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);}
+  finally{
+    if(voiceReplyPending){
+      const spoken=wait.querySelector(".message-body")?.textContent?.trim();
+      if(spoken&&"speechSynthesis" in window){window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(spoken);utterance.lang="en-IN";window.speechSynthesis.speak(utterance);}
+      voiceReplyPending=false;
+    }
+    busy=false;$("send-analysis").disabled=false;wait.classList.remove("is-loading");setAnalysisStage("Ready for the next request",false);
+  }
 }
 $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;$("prompt").value="";runAnalysis(p);});
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
@@ -520,6 +527,29 @@ supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)s
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
-document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt; $("chat-form").requestSubmit(); }));
+document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt.replaceAll("{symbol}",selectedSymbol()); $("chat-form").requestSubmit(); }));
+
+// Voice input is browser-native; provider credentials remain on the server.
+$("mic")?.addEventListener("click",()=>{
+  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SpeechRecognition){addMessage("assistant","VOICE","Voice input is not supported in this browser. You can still type your question.");return;}
+  if(activeRecognition){activeRecognition.stop();return;}
+  const recognition=new SpeechRecognition();activeRecognition=recognition;recognition.lang="en-IN";recognition.interimResults=false;recognition.maxAlternatives=1;
+  $("mic").classList.add("listening");$("mic").textContent="Listening…";setAnalysisStage("Listening for your question…",true);
+  recognition.onresult=event=>{
+    const transcript=String(event.results?.[0]?.[0]?.transcript||"").trim();
+    if(!transcript){addMessage("assistant","VOICE","I did not catch that. Please try again.");return;}
+    $("prompt").value=transcript;voiceReplyPending=true;$("chat-form").requestSubmit();
+  };
+  recognition.onerror=()=>{voiceReplyPending=false;addMessage("assistant","VOICE","I couldn't hear that. Check microphone permission and try again.");};
+  recognition.onend=()=>{activeRecognition=null;$("mic").classList.remove("listening");$("mic").textContent="🎤 Voice";if(!busy)setAnalysisStage("Ready for the next request",false);};
+  try{recognition.start();}catch(_){activeRecognition=null;$("mic").classList.remove("listening");$("mic").textContent="🎤 Voice";addMessage("assistant","VOICE","Microphone could not start. Check browser permission.");}
+});
+$("speak-last")?.addEventListener("click",()=>{
+  if(!("speechSynthesis" in window)){addMessage("assistant","VOICE","Speech playback is not supported in this browser.");return;}
+  const answers=[...document.querySelectorAll(".chat-message.assistant .message-body")];const answer=answers.at(-1)?.textContent?.trim();
+  if(!answer){addMessage("assistant","VOICE","There is no answer to read yet.");return;}
+  window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(answer);utterance.lang="en-IN";window.speechSynthesis.speak(utterance);
+});
 
 
