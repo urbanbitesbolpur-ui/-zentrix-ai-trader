@@ -475,7 +475,7 @@ function overlayFollowup(prompt){
  if(hide){
   const nextFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";
   const drawings=currentTimeframeDrawings();
-  const target=drawings.find(d=>d.type==="event"&&Number.isFinite(Number(d.time))&&Number.isFinite(Number(d.price)))||drawings.find(d=>Number.isFinite(Number(d.startTime))&&Number.isFinite(Number(d.price)));
+  const target=drawings.find(d=>d.type==="event"&&Number.isFinite(Number(d.time))&&Number.isFinite(Number(d.price)))||drawings.find(d=>Number.isFinite(Number(d.startTime))&&(Number.isFinite(Number(d.price))||Number.isFinite(Number(d.priceHigh))));
   const erase=()=>{overlayFilter=nextFilter;if(!ob&&!fvg&&!liq)overlaysEnabled=false;drawChartOverlays();hideAICursor();};
   if(chartHasData&&target){showAICursor("Erasing chart markings");animateCursorTo({time:Number(target.time??target.startTime),price:Number(target.price??target.priceHigh??target.priceLow)},"Erasing chart markings",480).then(erase).catch(erase);}else erase();
   addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;
