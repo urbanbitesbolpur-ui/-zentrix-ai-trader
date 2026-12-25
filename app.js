@@ -318,7 +318,10 @@ function renderAnalysis(d){
   return lines.join("\n");
 }
 function isMarketAnalysisPrompt(prompt){
-  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
+  return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
+    || /\b(?:what(?:'s| is)?\s+(?:going on|happening|developing)\s+(?:in|with|to)\s+(?:the\s+)?(?:gold|silver|forex|crypto|nasdaq|dow|oil|bitcoin|ethereum|xauusd|xau\/usd|eurusd|gbpusd|usdjpy))\b/i.test(prompt)
+    || /\b(?:how(?:'s| is)\s+(?:gold|silver|xauusd|bitcoin|nasdaq|the market)\s+(?:doing|moving|looking))\b/i.test(prompt)
+    || /\b(?:gold|silver|xauusd|xau\/usd|nasdaq|bitcoin|ethereum)\s+(?:market\s+)?(?:now|today|right now|update|outlook)\b/i.test(prompt)
     || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt)
     || /\b(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short|buy|sell)\b/i.test(prompt)
     || /\b(?:where|what|which)\s+(?:is\s+)?(?:the\s+)?(?:long|short)\s+(?:entry|entry\s+point|setup)\b/i.test(prompt)
