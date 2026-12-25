@@ -137,7 +137,20 @@ Deno.serve(async (req: Request) => {
     const providerSymbol = symbols[symbol];
     if (!providerSymbol) return reply({ error: "Symbol not supported yet", supported: Object.keys(symbols) }, 400);
     const requestedTimeframe = body?.timeframe ? String(body.timeframe) : null;
-    const selectedFrames = isCron ? frames.filter(f => f.timeframe === "1m") : requestedTimeframe ? frames.filter(f => f.timeframe === requestedTimeframe) : frames.filter(f => ["1m","5m","1h"].includes(f.timeframe));
+    const requestedTimeframes = Array.isArray(body?.timeframes)
+      ? [...new Set(body.timeframes.map((value: unknown) => String(value)))]
+      : null;
+    const unsupportedTimeframes = requestedTimeframes?.filter(tf => !frames.some(f => f.timeframe === tf)) ?? [];
+    if (requestedTimeframes && (requestedTimeframes.length === 0 || requestedTimeframes.length > frames.length || unsupportedTimeframes.length)) {
+      return reply({ error: "Invalid timeframe batch", unsupported_timeframes: unsupportedTimeframes, supported_timeframes: frames.map(f => f.timeframe) }, 400);
+    }
+    const selectedFrames = isCron
+      ? frames.filter(f => f.timeframe === "1m")
+      : requestedTimeframes
+        ? frames.filter(f => requestedTimeframes.includes(f.timeframe))
+        : requestedTimeframe
+          ? frames.filter(f => f.timeframe === requestedTimeframe)
+          : frames.filter(f => ["1m","5m","1h"].includes(f.timeframe));
     if (requestedTimeframe && selectedFrames.length === 0) return reply({ error: "Timeframe not supported", supported_timeframes: frames.map(f => f.timeframe) }, 400);
 
     const { data: apiKey, error: keyError } = await admin.rpc("get_twelve_data_key");
@@ -173,6 +186,7 @@ Deno.serve(async (req: Request) => {
     if (cacheChecks.every(check => check.fresh)) {
       return reply({
         ok: true, cached: true, symbol, timeframe: requestedTimeframe ?? null,
+        timeframes: selectedFrames.map(f => f.timeframe),
         note: "Fresh, valid, closed candles already exist for this exact market and requested timeframe set."
       });
     }
@@ -182,7 +196,7 @@ Deno.serve(async (req: Request) => {
     // The scheduled scan has a short timeout, so it waits less than a person does.
     const creditDeadline = Date.now() + (isCron ? 10_000 : 65_000);
     try {
-      for (const f of selectedFrames) {
+      const settled = await Promise.allSettled(selectedFrames.map(async (f) => {
         const q = new URLSearchParams({
           symbol: providerSymbol, interval: f.interval, outputsize: String(f.size + 1), timezone: "UTC", apikey: String(apiKey),
         });
@@ -217,7 +231,9 @@ Deno.serve(async (req: Request) => {
         if (error) throw new Error(`Database write failed: ${error.message}`);
         stored[f.timeframe] = rows.length;
         if (f.timeframe === "1m") oneMinuteRows = rows;
-      }
+      }));
+      const failed = settled.find((result) => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
       if (isCron && oneMinuteRows.length) {
         const aggregate = (timeframe: "5m" | "1h", intervalMs: number, expectedCount: number) => {
           const groups = new Map<number, any[]>();
@@ -267,7 +283,7 @@ Deno.serve(async (req: Request) => {
       status: "connected", access_mode: "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
-    return reply({ ok: true, provider: "Twelve Data", symbol, closed_candles_stored: stored, note: "Reference prices, not your broker's bid, ask or spread." });
+    return reply({ ok: true, provider: "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: "Reference prices, not your broker's bid, ask or spread." });
   } catch (error) {
     if (error instanceof CreditLimit) {
       const daily = error.retryAfter < 0;
