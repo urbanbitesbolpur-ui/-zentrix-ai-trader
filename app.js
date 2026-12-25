@@ -181,7 +181,7 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;if($("calc-symbol")){$("calc-symbol").value=selectedSymbol();updateCalcSpec();calculatePosition();}subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
+$("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;calculatePosition();subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
@@ -379,77 +379,41 @@ $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("promp
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
 
 const calcDefaults={
- XAUUSD:{contract:100,pip:0.01,step:0.01,min:0.01,quote:"USD",note:"Common XAUUSD example: 1 standard lot = 100 troy ounces and 0.01 price movement = 1 pip. Broker contract and point conventions vary."},
- EURUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"Common FX example: 1 standard lot = 100,000 base units; pip size 0.0001. Verify your broker's contract."},
- GBPUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"Common FX example: 1 standard lot = 100,000 base units; pip size 0.0001. Verify your broker's contract."},
- USDJPY:{contract:100000,pip:0.01,step:0.01,min:0.01,quote:"JPY",note:"Common USDJPY example: 1 standard lot = 100,000 base units; pip size 0.01. Set the JPY-to-account conversion rate."},
- XAGUSD:{contract:5000,pip:0.001,step:0.01,min:0.01,quote:"USD",note:"Illustrative silver CFD defaults only. Contract size and point convention vary significantly by broker; verify before calculating."},
- BTCUSD:{contract:1,pip:1,step:0.001,min:0.001,quote:"USD",note:"Illustrative crypto contract only. Broker contract size, lot step and minimum volume must be confirmed."},
- ETHUSD:{contract:1,pip:0.1,step:0.001,min:0.001,quote:"USD",note:"Illustrative crypto contract only. Broker contract size, lot step and minimum volume must be confirmed."}
+ XAUUSD:{contract:100,pip:0.01,step:0.01,min:0.01,quote:"USD",note:"Gold · 100 oz standard-lot illustration"},
+ XAGUSD:{contract:5000,pip:0.001,step:0.01,min:0.01,quote:"USD",note:"Silver · illustrative 5,000 oz contract"},
+ EURUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"FX · 100,000 base units per standard lot"},
+ GBPUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"FX · 100,000 base units per standard lot"},
+ AUDUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"FX · 100,000 base units per standard lot"},
+ NZDUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"FX · 100,000 base units per standard lot"},
+ USDJPY:{contract:100000,pip:0.01,step:0.01,min:0.01,quote:"JPY",note:"USDJPY · pip value converted using latest chart price"},
+ BTCUSD:{contract:1,pip:1,step:0.001,min:0.001,quote:"USD",note:"Crypto · illustrative 1-unit contract"},
+ ETHUSD:{contract:1,pip:0.1,step:0.001,min:0.001,quote:"USD",note:"Crypto · illustrative 1-unit contract"}
 };
-const calcIds=["balance","currency","leverage","risk","symbol","direction","entry","stop","target","contract","pip","step","minlot","conversion","existing-margin","spread","slippage","commission"];
 const calcVal=id=>$("calc-"+id)?.value??"";
 const calcNum=id=>Number(calcVal(id));
-const money=(v,c)=>Number.isFinite(v)?new Intl.NumberFormat("en-IN",{style:"currency",currency:c,maximumFractionDigits:2}).format(v):"—";
 const fmt=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:n}):"—";
-function updateCalcConversion(){
- const d=calcDefaults[calcVal("symbol")];if(!d)return;
- const currency=calcVal("currency");$("calc-conversion").value=currency===d.quote?"1":"";
-}
-function updateCalcSpec(){
- const sym=calcVal("symbol"),d=calcDefaults[sym];if(!d)return;
- $("calc-contract").value=d.contract;$("calc-pip").value=d.pip;$("calc-step").value=d.step;$("calc-minlot").value=d.min;
- updateCalcConversion();
- $("calc-spec-note").textContent=d.note+" Quote currency: "+d.quote+". Enter how many account-currency units equal 1 "+d.quote+" in the conversion field when currencies differ.";
-}
+function calcChartPrice(){const v=Number(($("chart-price")?.textContent||"").replace(/,/g,""));return Number.isFinite(v)&&v>0?v:NaN;}
 function calculatePosition(){
- const currency=calcVal("currency"),sym=calcVal("symbol"),spec=calcDefaults[sym],direction=calcVal("direction"),balance=calcNum("balance"),riskPct=calcNum("risk"),entry=calcNum("entry"),stop=calcNum("stop"),target=calcNum("target"),contract=calcNum("contract"),pip=calcNum("pip"),step=calcNum("step"),minLot=calcNum("minlot"),conversion=calcNum("conversion"),leverage=calcNum("leverage"),existingMargin=calcNum("existing-margin"),spread=calcNum("spread"),slippage=calcNum("slippage"),commission=calcNum("commission");
- const status=$("calc-status"),stopOnCorrectSide=direction==="buy"?stop<entry:stop>entry,targetOnCorrectSide=direction==="buy"?target>entry:target<entry,validBase=balance>0&&riskPct>0&&riskPct<=100&&entry>0&&stop>0&&stopOnCorrectSide&&contract>0&&pip>0&&step>0&&minLot>=0&&conversion>0&&leverage>0&&existingMargin>=0&&spread>=0&&slippage>=0&&commission>=0;
- const quote=spec?.quote||"quote";
- if(!validBase){
-  status.textContent="CHECK INPUTS";status.className="pill warn";
-  ["lots","units","risk-amount","risk-pct","stop-pips","pip-value","margin","margin-pct","profit","rr","total-loss","target-pips","free-margin","margin-level"].forEach(id=>{$("calc-"+id).textContent="—";});
-  $("calc-spec-status").textContent=entry>0&&stop>0&&!stopOnCorrectSide?(direction==="buy"?"BUY stop-loss must be below entry":"SELL stop-loss must be above entry"):"Complete valid levels and broker specs";return;
+ const symbol=selectedSymbol(),spec=calcDefaults[symbol],balance=calcNum("balance"),riskPct=calcNum("risk"),distance=calcNum("stop-distance");
+ $("calc-market-name").textContent=symbol;
+ $("calc-market-spec").textContent=spec?spec.note:"No configured contract preset for this market.";
+ $("calc-risk-amount").textContent=balance>0&&riskPct>0?"$"+fmt(balance*riskPct/100,2):"—";
+ if(!spec||balance<=0||riskPct<=0||riskPct>5||distance<=0){
+  $("calc-lots").textContent="—";$("calc-risk-actual").textContent="—";$("calc-pip-value").textContent="—";
+  $("calc-lot-detail").textContent=!spec?"Lot calculation unavailable: contract specification not configured.":"Enter a valid stop distance and account balance.";
+  return;
  }
- const stopPips=Math.abs(entry-stop)/pip,targetPips=target>0&&targetOnCorrectSide?Math.abs(target-entry)/pip:NaN;
- const pipValuePerLot=contract*pip*conversion,costPips=spread+slippage;
- const lossPerLot=stopPips*pipValuePerLot+costPips*pipValuePerLot+commission;
- const riskCash=balance*riskPct/100,rawLots=lossPerLot>0?riskCash/lossPerLot:0;
- const lots=Math.floor((rawLots+1e-10)/step)*step,roundedLots=Number(lots.toFixed(8));
- const actualLoss=roundedLots*lossPerLot,units=roundedLots*contract;
- const margin=roundedLots*contract*entry*conversion/leverage,totalUsedMargin=existingMargin+margin,freeMargin=balance-totalUsedMargin,marginLevel=totalUsedMargin>0?balance/totalUsedMargin*100:Infinity;
- const targetGross=Number.isFinite(targetPips)?targetPips*pipValuePerLot*roundedLots:NaN;
- const targetNet=Number.isFinite(targetGross)?targetGross-costPips*pipValuePerLot*roundedLots-commission*roundedLots:NaN;
- const rr=actualLoss>0&&Number.isFinite(targetNet)?targetNet/actualLoss:NaN,riskActual=balance>0?actualLoss/balance*100:NaN;
- const tooSmall=roundedLots<minLot;
- status.textContent=tooSmall?"BELOW MINIMUM LOT":freeMargin<0?"MARGIN EXCEEDS BALANCE":target>0&&!targetOnCorrectSide?"CHECK TARGET SIDE":"CALCULATED";
- status.className="pill "+(tooSmall||freeMargin<0?"bad":target>0&&!targetOnCorrectSide?"warn":"good");
- $("calc-lots").textContent=tooSmall?"NO VALID LOT":fmt(roundedLots,4);
- $("calc-units").textContent="Units / contracts "+fmt(units,4);
- $("calc-risk-amount").textContent=money(actualLoss,currency);
- $("calc-risk-pct").textContent=fmt(riskActual,2)+"% of balance · target "+money(riskCash,currency);
- $("calc-stop-pips").textContent=fmt(stopPips,1);
- $("calc-pip-value").textContent=money(pipValuePerLot,currency);
- $("calc-margin").textContent=money(margin,currency);
- $("calc-margin-pct").textContent=fmt(margin/balance*100,2)+"% of balance · "+fmt(leverage,0)+"× leverage";
- $("calc-profit").textContent=Number.isFinite(targetNet)?money(targetNet,currency):target>0?"Invalid target side":"Add target price";
- $("calc-rr").textContent=Number.isFinite(rr)?"Net reward / risk "+fmt(rr,2)+"R":"Reward / risk —";
- $("calc-total-loss").textContent=money(actualLoss,currency);
- $("calc-target-pips").textContent=Number.isFinite(targetPips)?fmt(targetPips,1)+" pips / points":"—";
- $("calc-free-margin").textContent=money(freeMargin,currency);
- $("calc-margin-level").textContent=Number.isFinite(marginLevel)?fmt(marginLevel,1)+"%":"—";
- $("calc-spec-status").textContent=!stopOnCorrectSide?(direction==="buy"?"BUY stop-loss must be below entry":"SELL stop-loss must be above entry"):target>0&&!targetOnCorrectSide?(direction==="buy"?"BUY target must be above entry":"SELL target must be below entry"):currency===quote?"Quote conversion 1:1 · verify broker specs":"Manual FX conversion used · verify live conversion";
- if(tooSmall)$("calc-spec-status").textContent="Calculated size is below broker minimum lot";
- if(freeMargin<0)$("calc-spec-status").textContent="Estimated margin exceeds account balance";
+ let conversion=1;
+ if(spec.quote==="JPY"){const px=calcChartPrice();if(!Number.isFinite(px)){ $("calc-lots").textContent="—";$("calc-lot-detail").textContent="Waiting for a fresh USDJPY price for pip-value conversion.";return;}conversion=1/px;}
+ const pipValue=spec.contract*spec.pip*conversion,cashRisk=balance*riskPct/100,rawLots=cashRisk/(distance*pipValue);
+ const lots=Math.floor(rawLots/spec.step+1e-9)*spec.step,rounded=Number(lots.toFixed(6)),actual=rounded*distance*pipValue;
+ $("calc-lots").textContent=rounded>=spec.min?fmt(rounded,3):"NO VALID LOT";
+ $("calc-risk-actual").textContent="$"+fmt(actual,2);$("calc-pip-value").textContent="$"+fmt(pipValue,4);
+ $("calc-lot-detail").textContent=rounded>=spec.min?"Risk capped at "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" units/contracts":"Calculated size is below the assumed broker minimum of "+spec.min+" lot.";
 }
-calcIds.forEach(id=>$("calc-"+id)?.addEventListener("input",calculatePosition));
-$("calc-symbol")?.addEventListener("change",()=>{updateCalcSpec();calculatePosition();});
-$("calc-currency")?.addEventListener("change",()=>{updateCalcConversion();calculatePosition();});
-$("calc-use-price")?.addEventListener("click",()=>{
- const raw=$("chart-price")?.textContent?.replace(/,/g,""),price=Number(raw);
- if(Number.isFinite(price)&&price>0){$("calc-symbol").value=selectedSymbol();updateCalcSpec();$("calc-entry").value=price;calculatePosition();}
-});
-updateCalcSpec();calculatePosition();
+["balance","risk","stop-distance"].forEach(id=>$("calc-"+id)?.addEventListener("input",calculatePosition));
+$("symbol").addEventListener("change",calculatePosition);
+calculatePosition();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
