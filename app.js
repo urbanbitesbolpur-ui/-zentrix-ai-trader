@@ -79,7 +79,7 @@ async function askOpenRouter(prompt,symbol=selectedSymbol()){
  const model=selectedOpenRouterModel();
  const chart_context=buildConversationChartContext(symbol);
  const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model,chart_context}});
- if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}throw new Error(detail);}
+ if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}if(/\b402\b|insufficient credits|exceed your available credits/i.test(String(detail)))detail="The AI provider refused the request because the OpenRouter account has too few credits (or the request is too large for the remaining balance). Add credits in OpenRouter and retry. Provider message: "+detail;throw new Error(detail);}
  const answer=String(data?.analyst_response||"").trim();if(!answer)throw new Error("OpenRouter returned an empty response.");return answer;
 }
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
@@ -132,15 +132,25 @@ function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete al
 
 
 let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorStatusLabel='AI is working',aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
+let aiRevealProgress=null,lastOverlayStats={drawn:0,skipped:0,total:0},barTimes=[],canvasBackingKey="";
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
  if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
  return aiCursorNode;
 }
+// Lightweight Charts 4.2.2 timeToCoordinate() only matches a time that is exactly a bar's
+// open time (otherwise null). Snap any stored timestamp to the bar that contains it.
+function snapToBarTime(t){
+ t=Number(t);if(!Number.isFinite(t)||!barTimes.length)return t;
+ if(t<barTimes[0]||t>barTimes[barTimes.length-1])return t;
+ let lo=0,hi=barTimes.length-1;
+ while(lo<hi){const mid=(lo+hi+1)>>1;if(barTimes[mid]<=t)lo=mid;else hi=mid-1;}
+ return barTimes[lo];
+}
 function cursorPoint(time,price){
  if(!chart||!candleSeries)return null;
  const ts=chart.timeScale(),w=ts.width(),h=$("chart").clientHeight,visible=ts.getVisibleRange();
- let x=ts.timeToCoordinate(Number(time)),y=candleSeries.priceToCoordinate(Number(price));
+ let x=ts.timeToCoordinate(snapToBarTime(time)),y=candleSeries.priceToCoordinate(Number(price));
  // Keep the operator cursor visible when a structure anchor sits just outside
  // the current viewport; clamp to the nearest chart edge instead of aborting.
  if(x==null||!Number.isFinite(x)){
@@ -171,6 +181,7 @@ function hideAICursor(){
  ++aiCursorRun;aiCursorAnchor=null;aiCursorMoving=false;if(aiCursorTicker){clearInterval(aiCursorTicker);aiCursorTicker=null;}
  if(aiCursorNode){aiCursorNode.classList.remove("is-active","is-drawing");aiCursorNode.style.opacity="0";}
  const status=$("ai-cursor-status");if(status)status.textContent="";
+ if(aiRevealProgress){aiRevealProgress=null;drawChartOverlays();}
 }
 function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null){
  return new Promise(resolve=>{
@@ -187,7 +198,7 @@ function animateCursorTo(anchor,label="Marking chart",duration=500,onFrame=null)
    const x=from.x+(target.x-from.x)*ease,y=from.y+(target.y-from.y)*ease;
    node.style.transform="translate("+x+"px,"+y+"px)";
    node._zentrixPoint={x,y};
-   if(onFrame)onFrame(x,y,raw);
+   if(onFrame)onFrame(x,y,ease);
    setAICursorStatus(label);
    if(raw<1)requestAnimationFrame(frame);else{aiCursorMoving=false;resolve(true);}
   };
@@ -205,43 +216,70 @@ async function animateAIDrawings(prompt=""){
  const explicitDraw=/\b(show|draw|mark|plot|annotate|display)\b/.test(p);
  if(!explicitDraw||!chart||!candleSeries||!chartHasData)return;
  const run=++aiCursorRun;
- const items=currentTimeframeDrawings().filter(d=>
+ // "Analyse ... and draw the important structure" uses the locally built swing drawings,
+ // not the stored engine drawings, so animate exactly what is on screen.
+ const aiOnly=aiOverlaySelection.includes("__ai_structure_only__");
+ const stored=aiOnly?[]:currentTimeframeDrawings().filter(d=>
   (wantsLiquidity&&d.type==="liquidity")||
   (wantsRange&&(["range","premium_zone","discount_zone"].includes(d.type)))||
   (wantsFvg&&d.type==="fvg")||(wantsOB&&d.type==="order_block")||
   (wantsStructure&&d.type==="event")
- ).slice(0,18),steps=[];
- const push=(time,price,label,kind="point")=>{
-  if(Number.isFinite(Number(time))&&Number.isFinite(Number(price)))steps.push({time:Number(time),price:Number(price),label:label||"Structure",kind});
- };
- for(const d of items){
+ ).slice(0,18);
+ const ok=(t,pr)=>Number.isFinite(Number(t))&&Number.isFinite(Number(pr));
+ const lastBar=barTimes.length?barTimes[barTimes.length-1]:NaN;
+ const endOf=d=>Number.isFinite(Number(d.endTime))?Number(d.endTime):lastBar;
+ const plan=[];
+ for(const d of stored){
   const label=d.label||d.event||d.type;
   if(d.type==="liquidity"||d.type==="range"){
-   push(d.startTime,d.price,label,"line-start");push(d.endTime,d.price,label,"line-end");
+   if(ok(d.startTime,d.price)&&ok(endOf(d),d.price))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.price)},{time:endOf(d),price:Number(d.price)}]});
   }else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
-   push(d.startTime,d.priceHigh,label,"zone-start");push(d.endTime,d.priceLow,label,"zone-end");
-  }else if(d.type==="event")push(d.time,d.price,label,"label");
+   if(ok(d.startTime,d.priceHigh)&&ok(endOf(d),d.priceLow))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.priceHigh)},{time:endOf(d),price:Number(d.priceLow)}]});
+  }else if(d.type==="event"){
+   // Only trace events that drawChartOverlays() can actually place on the loaded candles.
+   if(ok(d.time,d.price)&&chart.timeScale().timeToCoordinate(snapToBarTime(d.time))!=null)plan.push({d,label,points:[{time:Number(d.time),price:Number(d.price)}]});
+  }
  }
- if(!steps.length){hideAICursor();return;}
+ if(aiOnly)for(const d of aiStructureDrawings){
+  if((d.type==="trendline"||d.type==="horizontal")&&Array.isArray(d.points)&&d.points.length&&d.points.every(pt=>ok(pt.time,pt.price)))
+   plan.push({d,label:d.label||(d.type==="trendline"?"Swing sequence":"Swing level"),points:d.points.map(pt=>({time:Number(pt.time),price:Number(pt.price)}))});
+ }
+ if(!plan.length){hideAICursor();return;}
  const node=ensureAICursor();if(!node)return;
- showAICursor("Zentrix is drawing "+items.length+" chart structures");
+ // Progressive reveal: a drawing only appears when the cursor reaches it, and
+ // lines/zones grow while the cursor traces them (see drawChartOverlays).
+ const reveal=new Map();aiRevealProgress=reveal;
+ showAICursor("Zentrix is drawing "+plan.length+" chart structures");
  drawChartOverlays();
- for(let i=0;i<steps.length;i++){
-  if(run!==aiCursorRun)return;
-  const point=steps[i];
-  node.classList.add("is-drawing");
-  const label=point.kind==="zone-end"||point.kind==="line-end"?"Tracing "+point.label:"Marking "+point.label;
-  const moved=await animateCursorTo(point,label,420);
-  if(run!==aiCursorRun)return;
-  if(!moved)continue;
-  if(point.kind==="label"){setAICursorStatus("Confirming "+point.label);await new Promise(resolve=>setTimeout(resolve,140));}
-  else await new Promise(resolve=>setTimeout(resolve,80));
- }
- if(run===aiCursorRun){
-  node.classList.remove("is-drawing");
-  setAICursorStatus("Chart structures marked · "+items.length+" structures");
-  await new Promise(resolve=>setTimeout(resolve,1100));
-  if(run===aiCursorRun)hideAICursor();
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ try{
+  for(let i=0;i<plan.length;i++){
+   if(run!==aiCursorRun)return;
+   const s=plan[i],first=s.points[0],last=s.points[s.points.length-1];
+   node.classList.add("is-drawing");
+   const moved=await animateCursorTo(first,"Marking "+s.label,380);
+   if(run!==aiCursorRun)return;
+   if(!moved)continue;
+   reveal.set(s.d,.0001);drawChartOverlays();
+   if(s.points.length>1){
+    const traced=await animateCursorTo(last,"Tracing "+s.label,560,(x,y,e)=>{reveal.set(s.d,Math.max(.0001,e));drawChartOverlays();});
+    if(run!==aiCursorRun)return;
+    if(!traced)continue;
+   }
+   reveal.set(s.d,1);drawChartOverlays();
+   setAICursorStatus("Marked "+s.label);
+   await pause(i<plan.length-1?110:180);
+  }
+  if(run===aiCursorRun){
+   aiRevealProgress=null;drawChartOverlays();
+   node.classList.remove("is-drawing");
+   setAICursorStatus("Chart structures marked · "+plan.length+" structures");
+   await pause(1100);
+   if(run===aiCursorRun)hideAICursor();
+  }
+ }finally{
+  // Never leave drawings hidden if the run was cancelled or failed.
+  if(aiRevealProgress===reveal){aiRevealProgress=null;drawChartOverlays();}
  }
 }
 async function runAICursorTest(){
@@ -282,7 +320,7 @@ function applyRealtimeCandle(row){
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
   if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v))||row.quality_status!=="valid"||row.is_delayed||row.raw_metadata?.closed_candle!==true)return;
   if(values[1]<Math.max(values[0],values[3],values[2])||values[2]>Math.min(values[0],values[3],values[1]))return;
-  candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});
+  candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});if(!barTimes.length||time>barTimes[barTimes.length-1])barTimes.push(time);
   $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
@@ -306,9 +344,9 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
-  candleSeries.setData(series);
+  candleSeries.setData(series);barTimes=series.map(b=>b.time);
   drawChartOverlays();
   if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
   chartHasData=true;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;drawChartOverlays();
@@ -461,6 +499,7 @@ function buildAIStructureDrawings(){
 }
 function drawChartOverlays(){
  if(!overlayCanvas||!overlayCtx)return;
+ lastOverlayStats={drawn:0,skipped:0,total:0};
  const status=$("chart-overlay-status");
  if(!overlaysEnabled&&!userDrawings.length&&!drawingDraft&&!activeDrawTool&&!aiDemoDrawings.length){
   overlayCanvas.style.display="none";
@@ -471,7 +510,7 @@ function drawChartOverlays(){
  overlayCanvas.style.display="block";
  if(!chart||!candleSeries||!chartHasData)return;
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
- overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
+ const backingKey=w+"x"+h+"@"+dpr;if(canvasBackingKey!==backingKey){overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";canvasBackingKey=backingKey;}
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
  const raw=overlaysEnabled?currentTimeframeDrawings():[];let items=aiOverlaySelection.length?raw.filter(d=>aiOverlaySelection.includes(d.type)):raw;
  if(overlayFilter==="all"&&!aiOverlaySelection.length){
@@ -481,37 +520,39 @@ function drawChartOverlays(){
  }
  const ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
  
- const xTime=t=>{const x=ts.timeToCoordinate(t);if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
+ const xTime=t=>{const x=ts.timeToCoordinate(snapToBarTime(t));if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
  const col=d=>d.direction==="buy"?"#8bdc78":d.direction==="sell"?"#ef8585":"#b7c3cf";
  const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+10,xx=Math.max(3,Math.min(pw-tw,x)),yy=Math.max(13,Math.min(h-5,y));c.fillStyle="#070d09ee";c.fillRect(xx,yy-12,tw,16);c.fillStyle=color;c.fillText(s,xx+5,yy);};
- const seen=new Set();c.save();c.lineWidth=1.15;
+ const seen=new Set();let drawn=0,skipped=0,total=0;c.save();c.lineWidth=1.15;
  for(const d of items){
   const t=d.type,cl=col(d),dir=d.direction;
   if(overlayFilter==="fvg"&&t!=="fvg"||overlayFilter==="order_block"&&t!=="order_block"||overlayFilter==="bullish_order_block"&&!(t==="order_block"&&dir==="buy")||overlayFilter==="bearish_order_block"&&!(t==="order_block"&&dir==="sell")||overlayFilter==="liquidity"&&t!=="liquidity"||overlayFilter==="inducement"&&t!=="inducement"||overlayFilter==="premium_discount"&&t!=="premium_zone"&&t!=="discount_zone"||overlayFilter==="events"&&t!=="event"||overlayFilter==="not_order_block"&&t==="order_block"||overlayFilter==="not_fvg"&&t==="fvg"||overlayFilter==="not_liquidity"&&t==="liquidity")continue;
+  const prog=aiRevealProgress?(aiRevealProgress.get(d)||0):1;if(prog<=0)continue;total++;
   if(t==="liquidity"||t==="range"||t==="inducement"){
-   const price=Number(d.price),y=candleSeries.priceToCoordinate(price);if(y===null||!Number.isFinite(price))continue;
-   const key=t+":"+price.toFixed(6);if(seen.has(key))continue;seen.add(key);
-   const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.72:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[3,4]:[6,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;
+   const price=Number(d.price),y=candleSeries.priceToCoordinate(price);if(y===null||!Number.isFinite(price)){skipped++;continue;}
+   const key=t+":"+price.toFixed(6);if(seen.has(key)){drawn++;continue;}seen.add(key);
+   const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.72:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[3,4]:[6,4]);const xs=x===null?0:Math.max(0,x);c.moveTo(xs,y);c.lineTo(xs+(pw-xs)*prog,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;
    const label=t==="liquidity"?(dir==="sell"?"BSL":"SSL"):t==="range"&&d.label==="Equilibrium 50%"?"EQ 50%":(d.label||t);
-   if(label==="BSL"||label==="SSL"||label==="EQ 50%"||overlayFilter!=="all")tag(label+" · "+price.toLocaleString("en-US",{maximumFractionDigits:5}),Math.max(3,(x||0)+3),y-3,cl);
+   if(prog>=.6&&(label==="BSL"||label==="SSL"||label==="EQ 50%"||overlayFilter!=="all"))tag(label+" · "+price.toLocaleString("en-US",{maximumFractionDigits:5}),Math.max(3,(x||0)+3),y-3,cl);drawn++;
   }else if(t==="fvg"||t==="order_block"||t==="premium_zone"||t==="discount_zone"){
-   const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null)continue;
-   const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1));
-   c.fillStyle=dir==="buy"?"#8bdc7814":"#ef858514";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag(d.label||t,left+3,top+12,cl);
+   const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null){skipped++;continue;}
+   const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1)),ww=Math.max(2,(right-left)*prog),hp=Math.max(2,hh*prog);
+   c.fillStyle=dir==="buy"?"#8bdc7814":"#ef858514";c.fillRect(left,top,ww,hp);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,ww,hp);c.setLineDash([]);if(prog>=.5)tag(d.label||t,left+3,top+12,cl);drawn++;
   }else if(t==="event"){
-   const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;
-   c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);
+   const x=ts.timeToCoordinate(snapToBarTime(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null){skipped++;continue;}
+   c.fillStyle=cl;c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fill();tag(d.label||d.event||"EVENT",x+7,y-4,cl);drawn++;
   }
  }
  const manual=aiStructureDrawings.slice().concat(userDrawings,aiDemoDrawings);if(drawingDraft)manual.push({id:"draft",type:drawingDraft.type,points:[...drawingDraft.points,...(drawingDraft.preview?[drawingDraft.preview]:[])],text:drawingDraft.text,color:"#f1d18c"});
- for(const d of manual){const p1=d.points?.[0],p2=d.points?.[1];if(!p1)continue;const x1=ts.timeToCoordinate(p1.time),y1=candleSeries.priceToCoordinate(p1.price);if(x1==null||y1==null)continue;const x2=p2?ts.timeToCoordinate(p2.time):null,y2=p2?candleSeries.priceToCoordinate(p2.price):null,col=d.color||"#b8f58a";c.save();c.strokeStyle=col;c.fillStyle=col;c.lineWidth=d.id===selectedUserDrawingId?2.2:1.5;
+ for(const d of manual){const p1=d.points?.[0],p2=d.points?.[1];if(!p1)continue;const pr=(aiRevealProgress&&String(d.id||"").startsWith("ai-structure-"))?(aiRevealProgress.get(d)||0):1;if(pr<=0)continue;const x1=ts.timeToCoordinate(p1.time),y1=candleSeries.priceToCoordinate(p1.price);if(x1==null||y1==null)continue;const x2=p2?ts.timeToCoordinate(p2.time):null,y2=p2?candleSeries.priceToCoordinate(p2.price):null,col=d.color||"#b8f58a";c.save();c.strokeStyle=col;c.fillStyle=col;c.lineWidth=d.id===selectedUserDrawingId?2.2:1.5;
  if(d.type==="horizontal"){c.setLineDash([6,4]);c.beginPath();c.moveTo(0,y1);c.lineTo(pw,y1);c.stroke();c.setLineDash([]);tag((d.label||"H-LINE")+" · "+p1.price.toFixed(3),Math.max(4,x1),y1-3,col);}
- else if(d.type==="trendline"&&x2!=null&&y2!=null){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.fillRect(x1-3,y1-3,6,6);c.fillRect(x2-3,y2-3,6,6);}
+ else if(d.type==="trendline"&&x2!=null&&y2!=null){c.beginPath();c.moveTo(x1,y1);c.lineTo(x1+(x2-x1)*pr,y1+(y2-y1)*pr);c.stroke();c.fillRect(x1-3,y1-3,6,6);if(pr>=1)c.fillRect(x2-3,y2-3,6,6);}
  else if(d.type==="zone"&&x2!=null&&y2!=null){const l=Math.min(x1,x2),t=Math.min(y1,y2),ww=Math.max(2,Math.abs(x2-x1)),hh=Math.max(2,Math.abs(y2-y1));c.globalAlpha=.14;c.fillRect(l,t,ww,hh);c.globalAlpha=1;c.strokeRect(l,t,ww,hh);c.fillRect(x1-3,y1-3,6,6);c.fillRect(x2-3,y2-3,6,6);}
  else if(d.type==="fib"&&x2!=null&&y2!=null){const lo=Math.min(p1.price,p2.price),hi=Math.max(p1.price,p2.price);for(const lv of [0,.236,.382,.5,.618,.786,1]){const price=lo+(hi-lo)*lv,y=candleSeries.priceToCoordinate(price);if(y==null)continue;c.beginPath();c.moveTo(Math.max(0,Math.min(x1,x2)),y);c.lineTo(pw,y);c.stroke();tag((lv*100).toFixed(1)+"% · "+price.toFixed(3),Math.max(4,x1),y-2,col);}}
  else if(d.type==="text")tag(d.text||d.label||"NOTE",x1+5,y1-4,col);
  if(d.id===selectedUserDrawingId){c.beginPath();c.arc(x1,y1,5,0,Math.PI*2);c.stroke();if(x2!=null&&y2!=null){c.beginPath();c.arc(x2,y2,5,0,Math.PI*2);c.stroke();}}c.restore();
  }
+ lastOverlayStats={drawn,skipped,total};
  c.restore();
 }
 function overlayFollowup(prompt){
@@ -531,17 +572,20 @@ function overlayFollowup(prompt){
   erase();
   addMessage("assistant","ZENTRIX",ob?"Order blocks hidden.":fvg?"FVGs hidden.":liq?"Liquidity lines hidden.":"All chart drawings hidden.");return true;
  }
- overlaysEnabled=true;
+ overlaysEnabled=true;aiRevealProgress=null;
  aiOverlaySelection=structures?["liquidity","range","fvg","order_block","event","inducement","premium_zone","discount_zone"]:[];
  overlayFilter=structures||/\ball\b/.test(p)?"all":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";
- drawChartOverlays();
+ drawChartOverlays();const shown={...lastOverlayStats};
  const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?d.type==="event":overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"):d.type===overlayFilter);
  if(!why&&matches.length&&chartHasData){
   drawChartOverlays();
   animateAIDrawings(raw).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));
  }
  if(why){const lines=matches.slice(0,5).map(d=>(d.label||d.type)+(Number.isFinite(Number(d.priceLow))?" "+d.priceLow+"–"+d.priceHigh:Number.isFinite(Number(d.price))?" at "+d.price:"")+": "+(d.evidence||"No stored evidence.")+" Status: "+(d.status||"unknown")+".");addMessage("assistant","ZENTRIX",lines.length?lines.join("\n\n"):"No matching active structure was marked on "+activeTf+". I will not invent one.");}
- else addMessage("assistant","ZENTRIX",matches.length?"Showing "+matches.length+" matching drawing(s) on "+activeTf+".":"No matching active drawing was detected on "+activeTf+".");
+ else{
+  const savedAt=latestAnalysis?.created_at?" Saved analysis from "+new Date(latestAnalysis.created_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST.":"";
+  addMessage("assistant","ZENTRIX",!matches.length?"No matching active drawing was detected on "+activeTf+".":shown.drawn>0?"Drew "+shown.drawn+" of "+matches.length+" stored structure(s) on "+activeTf+(shown.skipped?" · "+shown.skipped+" could not be placed on the loaded candles.":".")+savedAt:"Found "+matches.length+" stored structure(s) but none could be placed on the loaded "+activeTf+" candles, so nothing was drawn."+savedAt);
+ }
  return true;
 }
 
@@ -693,10 +737,10 @@ async function runAnalysis(prompt){
      }
     setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");
     if(!marketMode){
-      const recent=[...document.querySelectorAll(".chat-message")].slice(-12).map(node=>{
+      const recent=[...document.querySelectorAll(".chat-message:not(.is-loading)")].slice(-13,-1).map(node=>{
         const role=node.classList.contains("user")?"USER":"ZENTRIX";
         return role+": "+(node.querySelector(".message-body")?.textContent||"").trim();
-      }).filter(line=>line.length>6).join("\n");
+      }).filter(line=>line.length>6&&!/could not respond|request failed safely|couldn.t reply just now|Preparing a response/i.test(line)).join("\n");
       const conversationPrompt="You are ZENTRIX, a clear and careful AI assistant inside a private trading workspace. Answer the user's exact question naturally and directly. Use the conversation context below. Do not invent live prices, market data, news, broker information or trading signals. If the user asks for current market analysis, tell them to request Analyse so the verified market-data engine can run. Never claim to place trades or monitor continuously.\n\nRECENT CONVERSATION:\n"+recent+"\n\nUSER QUESTION:\n"+effectivePrompt;
       const answer=await askOpenRouter(conversationPrompt,symbol);
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
@@ -733,19 +777,19 @@ async function runAnalysis(prompt){
           const built=buildAIStructureDrawings();
           if(built.ok){
             drawChartOverlays();
-            
+            animateAIDrawings(effectivePrompt).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));
           }else{
             drawChartOverlays();
             addMessage("assistant","CHART DRAWING","I couldn't draw a reliable structure on "+activeTf+": "+built.reason);
           }
-        }else drawChartOverlays();
+        }else{drawChartOverlays();animateAIDrawings(effectivePrompt).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));}
       }
     }
     let aiText=String(data.analyst_response||"").trim();
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
       const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
-      const fullAnalysisPrompt=analystPrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
+      const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(data);
       aiText=await askOpenRouter(fullAnalysisPrompt,symbol);
       data.ai_status="available";
     }catch(providerError){
