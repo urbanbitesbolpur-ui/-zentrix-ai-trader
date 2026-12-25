@@ -9,6 +9,12 @@ let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m",
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
+function kolkataDate(time,withDate=true){
+ const ms=typeof time==="number"?time*1000:time&&typeof time==="object"?Date.UTC(time.year,time.month-1,time.day):NaN;
+ if(!Number.isFinite(ms))return "";
+ return new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",...(withDate?{day:"2-digit",month:"short"}:{}),hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ms));
+}
+
 function candleOpenTime(row,timeframe=activeTf){const raw=row?.raw_metadata?.candle_open;const parsed=raw?Date.parse(raw):NaN;const observed=Date.parse(row?.observed_at);const ms=Number.isFinite(parsed)?parsed:(Number.isFinite(observed)?observed-(tfSeconds[timeframe]||60)*1000:NaN);return Number.isFinite(ms)?Math.floor(ms/1000):NaN;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function setPill(text,state="muted"){$("connection-pill").textContent=text;$("connection-pill").className="pill "+state;}
@@ -46,7 +52,7 @@ function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
   const host=$("chart");if(!host||host.clientWidth<10)return;
-  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{type:"solid",color:"#080d12"},textColor:"#8794a6",fontFamily:"DM Mono, monospace",fontSize:10},grid:{vertLines:{color:"#111b26",style:1},horzLines:{color:"#111b26",style:1}},rightPriceScale:{borderColor:"#263342",autoScale:true,scaleMargins:{top:.08,bottom:.12}},timeScale:{borderColor:"#263342",timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:8,minBarSpacing:3},crosshair:{mode:0,vertLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"},horzLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"}},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
+  chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{type:"solid",color:"#080d12"},textColor:"#8794a6",fontFamily:"DM Mono, monospace",fontSize:10},grid:{vertLines:{color:"#111b26",style:1},horzLines:{color:"#111b26",style:1}},rightPriceScale:{borderColor:"#263342",autoScale:true,scaleMargins:{top:.08,bottom:.12}},timeScale:{borderColor:"#263342",timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:8,minBarSpacing:3,tickMarkFormatter:(time)=>kolkataDate(time,true)},localization:{timeFormatter:(time)=>kolkataDate(time,true)},crosshair:{mode:0,vertLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"},horzLine:{color:"#66788b",width:1,style:2,labelBackgroundColor:"#263647"}},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
   candleSeries=chart.addCandlestickSeries({upColor:"#a7d7b2",downColor:"#df8f91",borderUpColor:"#a7d7b2",borderDownColor:"#df8f91",wickUpColor:"#a7d7b2",wickDownColor:"#df8f91",lastValueVisible:true,priceLineVisible:true,priceLineColor:"#8295a8",priceLineStyle:2});
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
@@ -197,11 +203,11 @@ function drawChartOverlays(){
  const host=$("chart"),w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;if(w<10||h<10)return;
  overlayCanvas.width=Math.round(w*dpr);overlayCanvas.height=Math.round(h*dpr);overlayCanvas.style.width=w+"px";overlayCanvas.style.height=h+"px";
  const c=overlayCtx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="Chart drawings hidden";return;}
+ const status=$("chart-overlay-status");if(!overlaysEnabled){if(status)status.textContent="AI DRAWINGS · HIDDEN BY CHAT COMMAND";return;}
  const items=currentTimeframeDrawings(),ts=chart.timeScale(),visible=ts.getVisibleRange(),pw=typeof ts.width==="function"?ts.width():w-65;
- if(!items.length){if(status)status.textContent=latestAnalysis?"No confirmed marks on "+activeTf:"Run an analysis to generate drawings";return;}
+ if(!items.length){if(status)status.textContent=latestAnalysis?"AI DRAWINGS · NO MARKS ON "+activeTf.toUpperCase():"AI DRAWINGS · RUN ANALYSIS TO GENERATE";return;}
  const xTime=t=>{const x=ts.timeToCoordinate(t);if(x!==null&&x!==undefined)return x;if(visible&&t<visible.from)return 0;if(visible&&t>visible.to)return pw;return null;};
- const col=d=>d.direction==="buy"?"#b8f58a":d.direction==="sell"?"#ff9292":"#d4e4ca";
+ const col=d=>d.direction==="buy"?"#d7c08e":d.direction==="sell"?"#d58e91":"#a8b6c7";
  const tag=(s,x,y,color)=>{c.font="10px 'DM Mono',monospace";const tw=c.measureText(s).width+8,xx=Math.max(2,Math.min(pw-tw,x)),yy=Math.max(12,Math.min(h-4,y));c.fillStyle="#050805dd";c.fillRect(xx,yy-11,tw,15);c.fillStyle=color;c.fillText(s,xx+4,yy);};
  c.save();c.lineWidth=1;
  for(const d of items){
@@ -210,14 +216,14 @@ function drawChartOverlays(){
   if(t==="fvg"||t==="order_block"||t==="premium_zone"||t==="discount_zone"){
    const x1=xTime(Number(d.startTime)),x2=xTime(Number(d.endTime)),y1=candleSeries.priceToCoordinate(Number(d.priceHigh)),y2=candleSeries.priceToCoordinate(Number(d.priceLow));if(x1===null||y1===null||y2===null)continue;
    const left=Math.max(0,x1),right=x2===null?pw:Math.min(pw,x2),top=Math.min(y1,y2),hh=Math.max(2,Math.abs(y2-y1));
-   c.fillStyle=dir==="buy"?"#b8f58a20":"#ff929220";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag((d.label||t)+" · "+(d.status||"active"),left+3,top+12,cl);
+   c.fillStyle=dir==="buy"?"#d7c08e18":"#d58e9118";c.fillRect(left,top,Math.max(2,right-left),hh);c.strokeStyle=cl;c.setLineDash(t==="fvg"?[4,3]:[7,3]);c.strokeRect(left,top,Math.max(2,right-left),hh);c.setLineDash([]);tag((d.label||t)+" · "+(d.status||"active"),left+3,top+12,cl);
   }else if(t==="liquidity"||t==="range"||t==="inducement"){
    const y=candleSeries.priceToCoordinate(Number(d.price));if(y===null)continue;const x=xTime(Number(d.startTime));c.beginPath();c.strokeStyle=cl;c.globalAlpha=t==="range"?.65:.9;c.setLineDash(t==="inducement"?[3,5]:t==="liquidity"?[2,4]:[7,4]);c.moveTo(x===null?0:Math.max(0,x),y);c.lineTo(pw,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;tag((d.label||t)+" · "+Number(d.price).toLocaleString("en-US",{maximumFractionDigits:3}),Math.max(2,(x||0)+3),y-3,cl);
   }else if(t==="event"){
    const x=ts.timeToCoordinate(Number(d.time)),y=candleSeries.priceToCoordinate(Number(d.price));if(x===null||y===null)continue;c.fillStyle=cl;c.beginPath();c.moveTo(x,y);c.lineTo(x-5,y+(dir==="buy"?9:-9));c.lineTo(x+5,y+(dir==="buy"?9:-9));c.closePath();c.fill();tag(d.label||d.event||"EVENT",x+7,y+(dir==="buy"?-4:14),cl);
   }
  }
- c.restore();if(status)status.textContent="ICT / SMC · "+activeTf+" · "+items.length+" marks · "+(latestAnalysis?.stale?"saved marks · re-analyse":"analysis current")+" · "+(priceSourceTrusted?"terms verified":"reference only · not trade-approved");
+ c.restore();if(status)status.textContent="AI DRAWINGS · "+activeTf.toUpperCase()+" · "+items.length+" MARKS · "+(latestAnalysis?.stale?"REFERENCE":"CURRENT");
 }
 function overlayFollowup(prompt){
  const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
@@ -371,6 +377,75 @@ async function runAnalysis(prompt){
 }
 $("chat-form").addEventListener("submit",e=>{e.preventDefault();const p=$("prompt").value.trim();if(!p)return;$("prompt").value="";runAnalysis(p);});
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chat-form").requestSubmit();}});
+
+const calcDefaults={
+ XAUUSD:{contract:100,pip:0.01,step:0.01,min:0.01,quote:"USD",note:"Common XAUUSD example: 1 standard lot = 100 troy ounces and 0.01 price movement = 1 pip. Broker contract and point conventions vary."},
+ EURUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"Common FX example: 1 standard lot = 100,000 base units; pip size 0.0001. Verify your broker's contract."},
+ GBPUSD:{contract:100000,pip:0.0001,step:0.01,min:0.01,quote:"USD",note:"Common FX example: 1 standard lot = 100,000 base units; pip size 0.0001. Verify your broker's contract."},
+ USDJPY:{contract:100000,pip:0.01,step:0.01,min:0.01,quote:"JPY",note:"Common USDJPY example: 1 standard lot = 100,000 base units; pip size 0.01. Set the JPY-to-account conversion rate."},
+ XAGUSD:{contract:5000,pip:0.001,step:0.01,min:0.01,quote:"USD",note:"Illustrative silver CFD defaults only. Contract size and point convention vary significantly by broker; verify before calculating."},
+ BTCUSD:{contract:1,pip:1,step:0.001,min:0.001,quote:"USD",note:"Illustrative crypto contract only. Broker contract size, lot step and minimum volume must be confirmed."},
+ ETHUSD:{contract:1,pip:0.1,step:0.001,min:0.001,quote:"USD",note:"Illustrative crypto contract only. Broker contract size, lot step and minimum volume must be confirmed."}
+};
+const calcIds=["balance","currency","leverage","risk","symbol","entry","stop","target","contract","pip","step","minlot","conversion","spread","slippage","commission"];
+const calcVal=id=>$("calc-"+id)?.value??"";
+const calcNum=id=>Number(calcVal(id));
+const money=(v,c)=>Number.isFinite(v)?new Intl.NumberFormat("en-IN",{style:"currency",currency:c,maximumFractionDigits:2}).format(v):"—";
+const fmt=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:n}):"—";
+function updateCalcSpec(){
+ const sym=calcVal("symbol"),d=calcDefaults[sym];if(!d)return;
+ $("calc-contract").value=d.contract;$("calc-pip").value=d.pip;$("calc-step").value=d.step;$("calc-minlot").value=d.min;
+ const currency=calcVal("currency");$("calc-conversion").value=currency===d.quote?"1":"";
+ $("calc-spec-note").textContent=d.note+" Quote currency: "+d.quote+". Enter how many account-currency units equal 1 "+d.quote+" in the conversion field when currencies differ.";
+}
+function calculatePosition(){
+ const currency=calcVal("currency"),sym=calcVal("symbol"),spec=calcDefaults[sym],balance=calcNum("balance"),riskPct=calcNum("risk"),entry=calcNum("entry"),stop=calcNum("stop"),target=calcNum("target"),contract=calcNum("contract"),pip=calcNum("pip"),step=calcNum("step"),minLot=calcNum("minlot"),conversion=calcNum("conversion"),leverage=calcNum("leverage"),spread=calcNum("spread"),slippage=calcNum("slippage"),commission=calcNum("commission");
+ const status=$("calc-status"),validBase=balance>0&&riskPct>0&&riskPct<=100&&entry>0&&stop>0&&entry!==stop&&contract>0&&pip>0&&step>0&&minLot>=0&&conversion>0&&leverage>0&&spread>=0&&slippage>=0&&commission>=0;
+ const quote=spec?.quote||"quote";
+ if(!validBase){
+  status.textContent="CHECK INPUTS";status.className="pill warn";
+  ["lots","units","risk-amount","risk-pct","stop-pips","pip-value","margin","margin-pct","profit","rr","total-loss","target-pips","free-margin"].forEach(id=>{$("calc-"+id).textContent="—";});
+  $("calc-spec-status").textContent="Complete valid levels and broker specs";return;
+ }
+ const stopPips=Math.abs(entry-stop)/pip,targetPips=target>0?Math.abs(target-entry)/pip:NaN;
+ const pipValuePerLot=contract*pip*conversion,costPips=spread+slippage;
+ const lossPerLot=stopPips*pipValuePerLot+costPips*pipValuePerLot+commission;
+ const riskCash=balance*riskPct/100,rawLots=lossPerLot>0?riskCash/lossPerLot:0;
+ const lots=Math.floor((rawLots+1e-10)/step)*step,roundedLots=Number(lots.toFixed(8));
+ const actualLoss=roundedLots*lossPerLot,units=roundedLots*contract;
+ const margin=roundedLots*contract*entry*conversion/leverage,freeMargin=balance-margin;
+ const targetGross=Number.isFinite(targetPips)?targetPips*pipValuePerLot*roundedLots:NaN;
+ const targetNet=Number.isFinite(targetGross)?targetGross-costPips*pipValuePerLot*roundedLots-commission*roundedLots:NaN;
+ const rr=actualLoss>0&&Number.isFinite(targetNet)?targetNet/actualLoss:NaN,riskActual=balance>0?actualLoss/balance*100:NaN;
+ const tooSmall=roundedLots<minLot;
+ status.textContent=tooSmall?"BELOW MINIMUM LOT":freeMargin<0?"MARGIN EXCEEDS BALANCE":"CALCULATED";
+ status.className="pill "+(tooSmall||freeMargin<0?"bad":"good");
+ $("calc-lots").textContent=tooSmall?"NO VALID LOT":fmt(roundedLots,4);
+ $("calc-units").textContent="Units / contracts "+fmt(units,4);
+ $("calc-risk-amount").textContent=money(actualLoss,currency);
+ $("calc-risk-pct").textContent=fmt(riskActual,2)+"% of balance · target "+money(riskCash,currency);
+ $("calc-stop-pips").textContent=fmt(stopPips,1);
+ $("calc-pip-value").textContent=money(pipValuePerLot,currency);
+ $("calc-margin").textContent=money(margin,currency);
+ $("calc-margin-pct").textContent=fmt(margin/balance*100,2)+"% of balance · "+fmt(leverage,0)+"× leverage";
+ $("calc-profit").textContent=Number.isFinite(targetNet)?money(targetNet,currency):"Add target price";
+ $("calc-rr").textContent=Number.isFinite(rr)?"Net reward / risk "+fmt(rr,2)+"R":"Reward / risk —";
+ $("calc-total-loss").textContent=money(actualLoss,currency);
+ $("calc-target-pips").textContent=Number.isFinite(targetPips)?fmt(targetPips,1)+" pips / points":"—";
+ $("calc-free-margin").textContent=money(freeMargin,currency);
+ $("calc-spec-status").textContent=currency===quote?"Quote conversion 1:1 · verify broker specs":"Manual FX conversion used · verify live conversion";
+ if(tooSmall)$("calc-spec-status").textContent="Calculated size is below broker minimum lot";
+ if(freeMargin<0)$("calc-spec-status").textContent="Estimated margin exceeds account balance";
+}
+calcIds.forEach(id=>$("calc-"+id)?.addEventListener("input",calculatePosition));
+$("calc-symbol")?.addEventListener("change",()=>{updateCalcSpec();calculatePosition();});
+$("calc-currency")?.addEventListener("change",()=>{updateCalcSpec();calculatePosition();});
+$("calc-use-price")?.addEventListener("click",()=>{
+ const raw=$("chart-price")?.textContent?.replace(/,/g,""),price=Number(raw);
+ if(Number.isFinite(price)&&price>0){$("calc-symbol").value=selectedSymbol();updateCalcSpec();$("calc-entry").value=price;calculatePosition();}
+});
+updateCalcSpec();calculatePosition();
+
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
