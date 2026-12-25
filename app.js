@@ -162,7 +162,8 @@ function applyRealtimeCandle(row){
   if(!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
   const time=candleOpenTime(row,row.timeframe);
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
-  if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v)))return;
+  if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v))||row.quality_status!=="valid"||row.is_delayed||row.raw_metadata?.closed_candle!==true)return;
+  if(values[1]<Math.max(values[0],values[3],values[2])||values[2]>Math.min(values[0],values[3],values[1]))return;
   candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});
   $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
@@ -256,7 +257,12 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
   drawChartOverlays();
 }
 async function loadFeedStatus(){
-  const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});
+  const [{data,error},{data:candle,error:candleError}]=await Promise.all([
+    supabase.functions.invoke("zentrix-status",{method:"GET"}),
+    supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
+      .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
+      .order("observed_at",{ascending:false}).limit(1).maybeSingle()
+  ]);
   if(error){
     priceSourceTrusted=false;
     $("feed-label").textContent="STATUS CHECK FAILED";
@@ -269,16 +275,21 @@ async function loadFeedStatus(){
   const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
   const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
   const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
-  priceSourceTrusted=Boolean(recent&&source?.terms_verified===true);
+  const candleAge=candle?.observed_at?Date.now()-Date.parse(candle.observed_at):Infinity;
+  const candleFresh=Boolean(!candleError&&candle&&candle.quality_status==="valid"&&!candle.is_delayed&&candle.raw_metadata?.closed_candle===true&&candleAge>=0&&candleAge<=(tfMaxAgeMs[activeTf]||120000));
+  const providerReady=Boolean(recent&&source?.terms_verified===true);
+  priceSourceTrusted=Boolean(providerReady&&candleFresh);
   const ready=priceSourceTrusted;
-  $("feed-pill").textContent=ready?"CONNECTED · PERSONAL USE":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
-  $("feed-pill").className="pill "+(ready?"good":source?.status==="connected"?"warn":"bad");
-  $("feed-label").textContent=ready?"DATA LINK CONNECTED · PERSONAL USE":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
+  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
+  $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
+  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
   $("feed-detail").textContent=ready
-    ?"Twelve Data Basic · personal/internal use only. This private owner-only workspace is permitted for your own chart and analysis. Not licensed for public display, other users, client access or commercial redistribution. Data arrives as periodic REST snapshots, not a tick-by-tick stream. Candle freshness is shown above the chart."
-    :source?.status==="connected"
-      ?"Provider is connected, but the last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
-      :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
+    ?"Twelve Data · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; not licensed for public display or redistribution. Periodic REST snapshots, not tick-by-tick streaming."
+    :providerReady
+      ?"Twelve Data is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
+      :source?.status==="connected"
+        ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
+        :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
   drawChartOverlays();
 }
 
@@ -447,7 +458,7 @@ async function getChartAccessAnswer(symbol){
   const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
   const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
   const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
-  const maxAge={"1m":120000,"5m":600000,"15m":1800000,"30m":3600000,"1h":7200000,"4h":28800000,"1d":172800000}[activeTf]||120000;
+  const maxAge=tfMaxAgeMs[activeTf]||120000;
   const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
   const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
   const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
