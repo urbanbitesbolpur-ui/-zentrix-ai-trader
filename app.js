@@ -93,11 +93,11 @@ async function loadChart(){
   $("chart-empty").style.display="none";
   const age=Date.now()-new Date(last.observed_at).getTime();
   const candleFreshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
-  const freshness=!priceSourceTrusted&&candleFreshness==="FRESH"?"UNVERIFIED":candleFreshness;
+  const freshness=!priceSourceTrusted&&candleFreshness==="FRESH"?"FRESH · TERMS UNVERIFIED":candleFreshness;
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=freshness+" · "+(last.is_delayed?"DELAYED":"provider-labelled");
-  $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(freshness==="FRESH"?"good":freshness==="AGING"?"warn":"bad");
-  $("feed-detail").textContent="Last candle "+Math.max(0,Math.round(age/1000))+" seconds old. Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Twelve Data REST snapshots; not a tick-level WebSocket stream.";
+  $("feed-pill").textContent=freshness;$("feed-pill").className="pill "+(priceSourceTrusted&&candleFreshness==="FRESH"?"good":candleFreshness==="STALE"?"bad":"warn");
+  $("feed-detail").textContent="Last candle "+Math.max(0,Math.round(age/1000))+" seconds old. Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Provider connection and recent sync are separate from usage-rights approval. Twelve Data REST snapshots; not a tick-level WebSocket stream.";
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
@@ -159,8 +159,10 @@ async function loadFeedStatus(){
   const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
   priceSourceTrusted=Boolean(recent&&source?.terms_verified===true);
   const ready=recent&&source?.terms_verified===true;
-  if(!chartHasData){$("feed-pill").textContent=ready?"RECENT · TERMS OK":recent?"TERMS NOT VERIFIED":source?.status==="connected"?"LAST SYNC AGED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":recent?"warn":"bad");}
-  if(!ready){$("feed-detail").textContent=recent?"Recent reference candles are available, but provider terms are not approved for external app display. No trade candidate will be authorized from this source.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
+  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED":recent?"CONNECTED · TERMS UNVERIFIED":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONFIGURED";
+  $("feed-pill").className="pill "+(ready?"good":recent?"warn":"bad");
+  if(!ready){$("feed-detail").textContent=recent?"Provider connection and recent sync are confirmed. Usage terms are NOT verified for this app, so this is reference-only data and cannot authorize trade candidates.":"Twelve Data is not confirming a recent successful sync. Stored candles must be treated as historical. No synthetic prices will be shown.";}
+  else if(chartHasData){$("feed-detail").textContent="Provider connection and usage terms are verified. Candle freshness is shown separately on the chart. Data arrives as periodic REST snapshots, not tick-by-tick streaming.";}
   drawChartOverlays();
 }
 $("symbol").addEventListener("change",async()=>{chartHasData=false;latestAnalysis=null;subscribeMarketData();await loadChart();await loadLatestAnalysis(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
