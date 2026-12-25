@@ -53,3 +53,5 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),rad
 @media(prefers-reduced-motion:no-preference){.live-dot{animation:zentrixPulse 2s infinite}.brand-mark{animation:zentrixGlow 4s ease-in-out infinite}}
 @keyframes zentrixPulse{50%{opacity:.45;box-shadow:0 0 3px #b8f58a}}
 @keyframes zentrixGlow{50%{box-shadow:0 0 30px #8de65b55}}
+
+.overlay-toggle{font-size:8px;padding:7px 9px;white-space:nowrap}.chart-foot{gap:8px;flex-wrap:wrap}.chart-overlay-status{color:var(--cyan)}.chart-drawing-layer{position:absolute;inset:0;pointer-events:none}
