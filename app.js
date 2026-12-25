@@ -39,26 +39,19 @@ function formatMessageHtml(text){
  flush();close();return out.join("")||"<p>No response content was returned.</p>";
 }
 function setAnalysisStage(text,loading=false){const stage=$("analysis-stage");if(!stage)return;stage.textContent=text;stage.classList.toggle("is-working",loading);stage.setAttribute("aria-live","polite");}
-const ZENTRIX_AI_MODELS={
- "openai/gpt-6-luna":"GPT-6 Luna",
- "anthropic/claude-opus-5-6":"Claude Opus 5.6",
- "anthropic/claude-fable-5-2":"Claude Fable 5.2",
- "openai/gpt-6.2-sol":"GPT-6.2 Sol",
- "anthropic/claude-sonnet-5-5":"Claude Sonnet 5.5",
- "openai/gpt-6.3-astra":"GPT-6.3 Astra"
-};
+const ZENTRIX_AI_MODELS={"anthropic/claude-sonnet-4.6":"Claude Sonnet 4.6"};
 function selectedAIChoice(){
  const select=$("ai-choice");const raw=select?.value||"";
  const split=raw.indexOf("|");
  if(split>0)return {provider:raw.slice(0,split),model:raw.slice(split+1)};
- let provider="puter",model="openai/gpt-6-luna";
- try{provider=localStorage.getItem("zentrix_ai_provider")||provider;model=provider==="openrouter"?(localStorage.getItem("zentrix_openrouter_model")||"anthropic/claude-sonnet-4.6"):(localStorage.getItem("zentrix_ai_model")||model);}catch(_){}
+ let provider="openrouter",model="anthropic/claude-sonnet-4.6";
+ try{model=localStorage.getItem("zentrix_openrouter_model")||model;}catch(_){}
  return {provider,model};
 }
-function selectedAIProvider(){return selectedAIChoice().provider==="openrouter"?"openrouter":"puter";}
-function selectedAIModel(){const c=selectedAIChoice();return c.provider==="puter"&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,c.model)?c.model:"openai/gpt-6-luna";}
+function selectedAIProvider(){return "openrouter";}
+function selectedAIModel(){return selectedOpenRouterModel();}
 function selectedOpenRouterModel(){const c=selectedAIChoice();return c.provider==="openrouter"&&/^[A-Za-z0-9._/-]{2,120}$/.test(c.model)?c.model:"anthropic/claude-sonnet-4.6";}
-function selectedAIModelName(){const c=selectedAIChoice();return c.provider==="openrouter"?(c.model==="anthropic/claude-sonnet-4.6"?"Claude Sonnet 4.6":c.model):ZENTRIX_AI_MODELS[c.model]||"AI model";}
+function selectedAIModelName(){const model=selectedOpenRouterModel();return ZENTRIX_AI_MODELS[model]||model;}
 function syncAIProviderUI(){
  const choice=selectedAIChoice(),select=$("ai-choice");
  if(select){const wanted=choice.provider+"|"+choice.model;if([...select.options].some(o=>o.value===wanted))select.value=wanted;}
@@ -71,34 +64,6 @@ async function askOpenRouter(prompt,symbol=selectedSymbol()){
  const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model}});
  if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}throw new Error(detail);}
  const answer=String(data?.analyst_response||"").trim();if(!answer)throw new Error("OpenRouter returned an empty response.");return answer;
-}
-async function askPuter(prompt){
- if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
- const model=selectedAIModel();
- const extract=value=>{
-  if(typeof value==="string")return value.trim();
-  if(Array.isArray(value))return value.map(part=>typeof part==="string"?part:(part?.text||part?.content||"")).filter(Boolean).join("\n").trim();
-  if(value&&typeof value==="object")return extract(value.text??value.content??"");
-  return "";
- };
- let response;
- try{
-  response=await window.puter.ai.chat(prompt,{model,normalize:true});
- }catch(firstError){
-  const detail=firstError?.message||String(firstError);
-  if(/429|rate.?limit|quota|credit|unauthori[sz]ed|authentication/i.test(detail))throw new Error(selectedAIModelName()+" could not run: "+detail);
-  // Retry without normalize only when the adapter rejects the option itself.
-  if(!/normaliz|option|argument|unsupported|unexpected/i.test(detail))throw new Error(selectedAIModelName()+" request failed: "+detail);
-  response=await window.puter.ai.chat(prompt,{model});
- }
- const answer=extract(response)||extract(response?.message?.content)||extract(response?.message)||
-  extract(response?.content)||extract(response?.output_text)||extract(response?.text)||
-  extract(response?.result)||extract(response?.choices?.[0]?.message?.content);
- if(!answer){
-  const detail=response?.error?.message||response?.message?.refusal||response?.finish_reason||"Puter returned a response without readable text.";
-  throw new Error(selectedAIModelName()+" returned no readable text. "+detail);
- }
- return answer;
 }
 function addMessage(role,title,text){document.querySelector(".welcome-state")?.remove();const el=document.createElement("div");el.className="chat-message "+role;const b=document.createElement("b");b.textContent=title;const body=document.createElement("div");body.className="message-body";body.innerHTML=formatMessageHtml(text);el.append(b,body);$("chat-log").appendChild(el);$("chat-log").scrollTop=$("chat-log").scrollHeight;return el;}
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
@@ -678,7 +643,7 @@ async function runAnalysis(prompt){
         return role+": "+(node.querySelector(".message-body")?.textContent||"").trim();
       }).filter(line=>line.length>6).join("\n");
       const conversationPrompt="You are ZENTRIX, a clear and careful AI assistant inside a private trading workspace. Answer the user's exact question naturally and directly. Use the conversation context below. Do not invent live prices, market data, news, broker information or trading signals. If the user asks for current market analysis, tell them to request Analyse so the verified market-data engine can run. Never claim to place trades or monitor continuously.\n\nRECENT CONVERSATION:\n"+recent+"\n\nUSER QUESTION:\n"+effectivePrompt;
-      const answer=selectedAIProvider()==="openrouter"?await askOpenRouter(conversationPrompt,symbol):await askPuter(conversationPrompt);
+      const answer=await askOpenRouter(conversationPrompt,symbol);
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
@@ -726,11 +691,11 @@ async function runAnalysis(prompt){
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
       const claudePrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. A trade request must respect the deterministic engine verdict: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
       const fullAnalysisPrompt=claudePrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
-      aiText=selectedAIProvider()==="openrouter"?await askOpenRouter(fullAnalysisPrompt,symbol):await askPuter(fullAnalysisPrompt);
+      aiText=await askOpenRouter(fullAnalysisPrompt,symbol);
       data.ai_status="available";
-    }catch(puterError){
-      data.ai_status="puter_unavailable";
-      console.warn("Selected model via Puter unavailable; retaining deterministic engine explanation",puterError);
+    }catch(providerError){
+      data.ai_status="openrouter_unavailable";
+      console.warn("OpenRouter explanation failed; retaining deterministic engine explanation",providerError);
     }
     const engineVerdict=safeDecision==="WATCH"?"ENGINE VERDICT — WATCH / POTENTIAL SETUP; NOT AN ENTRY INSTRUCTION.":safeDecision==="INSUFFICIENT_DATA"?"ENGINE VERDICT — INSUFFICIENT DATA; NO TRADE CANDIDATE IS PERMITTED.":"ENGINE VERDICT — NO TRADE; DO NOT ENTER BASED ON THIS EXPLANATION.";
     const responseText=aiText ? (marketMode ? engineVerdict+"\n\n"+formatAnalystResponse(aiText,symbol,prompt)+"\n\nThe deterministic engine verdict is authoritative and cannot be changed by the AI model." : aiText) : renderAnalysis(data);
@@ -799,14 +764,14 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
-let savedModel=null,savedProvider=null,savedRouterModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");savedProvider=localStorage.getItem("zentrix_ai_provider");savedRouterModel=localStorage.getItem("zentrix_openrouter_model");}catch(_){}
+let savedRouterModel=null;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");}catch(_){}
 const aiChoice=$("ai-choice");
 if(aiChoice){
- const legacyChoice=savedProvider==="openrouter"?"openrouter|"+(savedRouterModel||"anthropic/claude-sonnet-4.6"):"puter|"+(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel)?savedModel:"openai/gpt-6-luna");
+ const legacyChoice="openrouter|"+(savedRouterModel==="anthropic/claude-sonnet-4.6"?savedRouterModel:"anthropic/claude-sonnet-4.6");
  if([...aiChoice.options].some(o=>o.value===legacyChoice))aiChoice.value=legacyChoice;
  aiChoice.addEventListener("change",()=>{
   const choice=selectedAIChoice();
-  try{localStorage.setItem("zentrix_ai_provider",choice.provider);if(choice.provider==="puter")localStorage.setItem("zentrix_ai_model",choice.model);else localStorage.setItem("zentrix_openrouter_model",choice.model);}catch(_){}
+  try{localStorage.setItem("zentrix_openrouter_model",choice.model);}catch(_){}
   syncAIProviderUI();setAnalysisStage(selectedAIModelName()+" selected",false);
  });
 }
