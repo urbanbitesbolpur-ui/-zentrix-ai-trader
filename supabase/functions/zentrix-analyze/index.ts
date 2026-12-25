@@ -478,22 +478,28 @@ Deno.serve(async (req: Request) => {
     const openRouterConfigured = body?.skip_ai !== true && Boolean(Deno.env.get("OPENROUTER_API_KEY"));
 
 
-    const [one, five, fifteen, thirty, hourly, fourHourly, daily, news, broker, calendar, priceSource] = await Promise.all([
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "1m").order("observed_at", { ascending: false }).limit(250),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "5m").order("observed_at", { ascending: false }).limit(250),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "15m").order("observed_at", { ascending: false }).limit(200),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "30m").order("observed_at", { ascending: false }).limit(200),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "1h").order("observed_at", { ascending: false }).limit(100),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "4h").order("observed_at", { ascending: false }).limit(150),
-      admin.from("market_data").select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", symbol).eq("timeframe", "1d").order("observed_at", { ascending: false }).limit(100),
-
+    const [oandaPriceSource, twelvePriceSource] = await Promise.all([
+      admin.from("data_sources").select("id,provider,status,terms_verified,last_success_at")
+        .eq("provider", "OANDA v20").eq("data_category", "price").maybeSingle(),
+      admin.from("data_sources").select("id,provider,status,terms_verified,last_success_at")
+        .eq("provider", "Twelve Data").eq("data_category", "price").maybeSingle(),
+    ]);
+    if (oandaPriceSource.error || twelvePriceSource.error) throw new Error(oandaPriceSource.error?.message ?? twelvePriceSource.error?.message);
+    const useOandaSource = symbol === "XAUUSD" || oandaPriceSource.data?.status === "connected";
+    const sourceRecord = useOandaSource ? oandaPriceSource.data : twelvePriceSource.data;
+    const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
+    const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
+      .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
+      .eq("source_id", sourceId).eq("instrument_symbol", symbol).eq("timeframe", timeframe)
+      .order("observed_at", { ascending: false }).limit(limit);
+    const [one, five, fifteen, thirty, hourly, fourHourly, daily, news, broker, calendar] = await Promise.all([
+      candleQuery("1m", 250),
+      candleQuery("5m", 250),
+      candleQuery("15m", 200),
+      candleQuery("30m", 200),
+      candleQuery("1h", 100),
+      candleQuery("4h", 150),
+      candleQuery("1d", 100),
       admin.from("news_events").select("title,currency_code,impact,scheduled_at,status,provider,source_url")
         .gte("scheduled_at", new Date(Date.now() - 30 * 60_000).toISOString())
         .lte("scheduled_at", new Date(Date.now() + 30 * 60_000).toISOString())
@@ -503,10 +509,8 @@ Deno.serve(async (req: Request) => {
       admin.from("data_sources").select("last_success_at")
         .eq("data_category", "news").eq("status", "connected").eq("terms_verified", true)
         .gte("last_success_at", new Date(Date.now() - 60 * 60_000).toISOString()).limit(1),
-      admin.from("data_sources").select("provider,status,terms_verified,last_success_at")
-        .eq("provider", "Twelve Data").eq("data_category", "price").maybeSingle(),
     ]);
-    for (const result of [one, five, fifteen, thirty, hourly, fourHourly, daily, news, broker, calendar, priceSource]) if (result.error) throw new Error(result.error.message);
+    for (const result of [one, five, fifteen, thirty, hourly, fourHourly, daily, news, broker, calendar]) if (result.error) throw new Error(result.error.message);
 
     const m1 = normalize(one.data ?? [], "1m"), m5 = normalize(five.data ?? [], "5m"),
       m15 = normalize(fifteen.data ?? [], "15m"), m30 = normalize(thirty.data ?? [], "30m"),
@@ -538,7 +542,6 @@ Deno.serve(async (req: Request) => {
       .every(b => b.quality === "valid" && !b.delayed);
     const enough = m1.length >= 50 && m5.length >= 50 && m15.length >= 30 &&
       m30.length >= 30 && h1.length >= 30 && h4.length >= 20 && d1.length >= 20;
-    const sourceRecord = priceSource.data;
     const sourceLastSuccess = sourceRecord?.last_success_at ? Date.parse(sourceRecord.last_success_at) : NaN;
     const sourceAgeMs = Number.isFinite(sourceLastSuccess) ? now - sourceLastSuccess : Infinity;
     const sourceFresh = Boolean(sourceRecord && sourceRecord.status === "connected" &&
