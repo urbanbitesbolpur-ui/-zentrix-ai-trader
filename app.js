@@ -215,7 +215,13 @@ async function loadChart(){
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
-  if(syncInFlight)return syncInFlight;
+  if(syncInFlight){
+    const activeRequest=syncInFlight;
+    const completed=await activeRequest;
+    if(!completed?.ok)return null;
+    if(completed.symbol===symbol&&(!timeframe||completed.timeframe===timeframe||completed.cached===true))return completed;
+    return syncMarket(symbol,reason,timeframe);
+  }
   const now=Date.now();
   if(now<syncBlockedUntil){
     $("feed-label").textContent="SYNC PAUSED";
