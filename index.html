@@ -16,55 +16,24 @@
 </section>
 <section id="workspace" class="hidden">
 <div class="workspace-head"><div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Trading workspace</h1></div><div class="feed-state"><span class="live-dot"></span><span id="feed-label">DATA LINK CONNECTING</span></div></div>
-<div class="terminal-toolbar"><label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="XAGUSD">XAGUSD · Silver</option><option value="BTCUSD">BTCUSD</option><option value="ETHUSD">ETHUSD</option></select></label><div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div><button id="chart-refresh" class="button secondary">↻ Refresh</button></div>
+<div class="terminal-toolbar"><label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="USDCHF">USDCHF</option><option value="USDCAD">USDCAD</option><option value="AUDUSD">AUDUSD</option><option value="NZDUSD">NZDUSD</option><option value="EURJPY">EURJPY</option><option value="GBPJPY">GBPJPY</option><option value="EURGBP">EURGBP</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="QQQ">QQQ · Nasdaq-100 ETF proxy</option><option value="SPY">SPY · S&P 500 ETF proxy</option><option value="DIA">DIA · Dow Jones ETF proxy</option></select></label><div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div><button id="chart-refresh" class="button secondary">↻ Refresh</button></div>
 <div class="main-grid">
 <section class="chart-panel panel"><div class="chart-title"><div><span id="chart-symbol">XAUUSD</span><small id="chart-meta">Waiting for market data</small></div><span id="chart-price" class="chart-price">—</span></div><div id="chart" aria-label="Zentrix live candlestick analysis chart"><div id="chart-empty" class="chart-empty">No market candles loaded yet.<br><small>Refresh to request the latest available market snapshot.</small></div></div><div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span id="chart-overlay-status">AI DRAWINGS · WAITING FOR ANALYSIS</span><span>ASIA / KOLKATA · UTC+5:30</span></div></section>
 <aside class="analyst-panel panel"><div class="analyst-heading"><div class="ai-mark">✦</div><div><h2>Zentrix</h2><small>AI market analyst</small></div><span class="pill muted">MANUAL EXECUTION</span></div><div id="analysis-stage" class="analysis-stage">Ready when you are</div><div id="chat-log" class="chat-log"><div class="welcome-state"><div class="welcome-icon">✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, or the price structure.</p><div class="quick-prompts"><button type="button" data-prompt="Analyse XAUUSD">Analyse gold</button><button type="button" data-prompt="Scan the current XAUUSD structure">Read market structure</button></div></div></div><form id="chat-form" class="chat-form"><textarea id="prompt" rows="2" placeholder="Ask Zentrix…" required></textarea><div class="chat-actions"><span>Enter to send</span><button id="send-analysis" class="button primary" type="submit">Analyse ↗</button></div></form></aside>
 </div>
 <div class="bottom-grid"><section class="panel status-panel"><div class="panel-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>Feed status</h2></div><span id="feed-pill" class="pill warn">CHECKING</span></div><p id="feed-detail" class="muted-copy">Checking the private market-data connection and latest successful sync. No prices are approved until provider status and candle freshness are checked.</p></section></div>
 <section class="calculator-panel panel" id="position-calculator">
- <div class="calculator-head"><div><p class="eyebrow">TRADE PLANNING</p><h2>Position size calculator</h2><p class="muted-copy">Calculate position size, estimated risk, margin and target return from your broker's contract specifications.</p></div><span class="pill muted">MANUAL CALCULATION · NO ORDERS</span></div>
- <div class="calculator-layout">
-  <div class="calculator-inputs">
-   <div class="calc-section-title">ACCOUNT SETTINGS</div>
-   <label>Account balance<input id="calc-balance" type="number" min="0" step="any" value="1000"></label>
-   <label>Account currency<select id="calc-currency"><option value="USD">USD · US Dollar</option><option value="INR">INR · Indian Rupee</option><option value="EUR">EUR · Euro</option><option value="GBP">GBP · Pound</option></select></label>
-   <label>Leverage<select id="calc-leverage"><option value="1">1:1</option><option value="10">1:10</option><option value="20">1:20</option><option value="30">1:30</option><option value="50">1:50</option><option value="100" selected>1:100</option><option value="200">1:200</option><option value="500">1:500</option><option value="1000">1:1000</option></select></label>
-   <label>Risk per trade (%)<input id="calc-risk" type="number" min="0.01" max="100" step="0.01" value="1"></label>
-   <div class="calc-section-title">TRADE LEVELS</div>
-   <label>Instrument<select id="calc-symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="XAGUSD">XAGUSD · Silver</option><option value="BTCUSD">BTCUSD</option><option value="ETHUSD">ETHUSD</option></select></label>
-   <label>Trade direction<select id="calc-direction"><option value="buy">BUY / LONG</option><option value="sell">SELL / SHORT</option></select></label>
-   <label>Entry price<input id="calc-entry" type="number" min="0" step="any" placeholder="Enter entry price"></label>
-   <label>Stop-loss price<input id="calc-stop" type="number" min="0" step="any" placeholder="Enter stop-loss"></label>
-   <label>Take-profit price<input id="calc-target" type="number" min="0" step="any" placeholder="Optional target"></label>
-   <button id="calc-use-price" class="button secondary calc-use-price" type="button">↙ Use chart price as entry</button>
-   <div class="calc-section-title">BROKER CONTRACT SPECIFICATIONS</div>
-   <label>Contract size<input id="calc-contract" type="number" min="0.000001" step="any" value="100"></label>
-   <label>Pip / point size<input id="calc-pip" type="number" min="0.00000001" step="any" value="0.01"></label>
-   <label>Lot step<input id="calc-step" type="number" min="0.000001" step="any" value="0.01"></label>
-   <label>Minimum lot<input id="calc-minlot" type="number" min="0" step="any" value="0.01"></label>
-   <label>Quote → account FX rate<input id="calc-conversion" type="number" min="0.00000001" step="any" value="1"></label>
-   <label>Existing used margin<input id="calc-existing-margin" type="number" min="0" step="any" value="0"></label>
-   <div class="calc-section-title">TRADING COSTS</div>
-   <label>Spread (pips)<input id="calc-spread" type="number" min="0" step="any" value="0"></label>
-   <label>Slippage allowance (pips)<input id="calc-slippage" type="number" min="0" step="any" value="0"></label>
-   <label>Round-turn commission / lot<input id="calc-commission" type="number" min="0" step="any" value="0"></label>
-   <p class="calc-note" id="calc-spec-note">Common XAUUSD starting values shown. Confirm contract size, pip size, lot step, minimum volume and leverage with your broker before relying on the estimate.</p>
+ <div class="calculator-head"><div><p class="eyebrow">RISK ENGINE</p><h2>Lot size calculator</h2><p class="muted-copy">One clear answer: the estimated lot size for your balance and stop distance.</p></div><span class="pill muted">ESTIMATE · MANUAL EXECUTION</span></div>
+ <div class="simple-calc">
+  <div class="simple-calc-inputs">
+   <label>Account balance (USD)<input id="calc-balance" type="number" min="0" step="any" value="1000"></label>
+   <label>Risk per trade (%)<input id="calc-risk" type="number" min="0.01" max="5" step="0.01" value="0.5"></label>
+   <label>Stop distance (pips / points)<input id="calc-stop-distance" type="number" min="0.000001" step="any" placeholder="Enter stop distance"></label>
+   <div class="calc-market-line">MARKET: <b id="calc-market-name">XAUUSD</b><span id="calc-market-spec">Standard contract assumption · verify broker contract</span></div>
   </div>
-  <div class="calculator-results">
-   <div class="calc-results-head"><div><span class="eyebrow">CALCULATED OUTPUT</span><h3>Position summary</h3></div><span id="calc-status" class="pill warn">ENTER TRADE LEVELS</span></div>
-   <div class="calc-result-grid">
-    <div class="calc-result"><small>RECOMMENDED LOT SIZE</small><strong id="calc-lots">—</strong><span id="calc-units">Units —</span></div>
-    <div class="calc-result"><small>RISK AMOUNT</small><strong id="calc-risk-amount">—</strong><span id="calc-risk-pct">—</span></div>
-    <div class="calc-result"><small>STOP DISTANCE</small><strong id="calc-stop-pips">—</strong><span>pips / points</span></div>
-    <div class="calc-result"><small>VALUE PER PIP · 1 LOT</small><strong id="calc-pip-value">—</strong><span>In account currency</span></div>
-    <div class="calc-result"><small>ESTIMATED USED MARGIN</small><strong id="calc-margin">—</strong><span id="calc-margin-pct">Leverage-based estimate</span></div>
-    <div class="calc-result"><small>ESTIMATED TARGET PROFIT</small><strong id="calc-profit">—</strong><span id="calc-rr">Reward / risk —</span></div>
-   </div>
-   <div class="calc-breakdown"><div><span>Estimated loss incl. spread, slippage & commission</span><b id="calc-total-loss">—</b></div><div><span>Target distance</span><b id="calc-target-pips">—</b></div><div><span>Estimated free margin after entry</span><b id="calc-free-margin">—</b></div><div><span>Estimated margin level after entry</span><b id="calc-margin-level">—</b></div><div><span>Broker specification status</span><b id="calc-spec-status">Manual verification required</b></div></div>
-   <p class="calc-disclaimer">Estimates only. Leverage changes required margin, not the cash risk created by the stop-loss. Actual margin, pip value, spread, commission, swap, contract size and execution can differ by broker and account type. This calculator does not place trades.</p>
-  </div>
+  <div class="simple-calc-output"><small>RECOMMENDED LOT SIZE</small><strong id="calc-lots">—</strong><p id="calc-lot-detail">Enter the stop distance to calculate.</p><div class="simple-calc-stats"><span>Risk amount <b id="calc-risk-amount">$5.00</b></span><span>Estimated risk at this size <b id="calc-risk-actual">—</b></span><span>Value per pip / point (1 lot) <b id="calc-pip-value">—</b></span></div></div>
  </div>
+ <p class="calc-disclaimer">Uses standard illustrative contract assumptions and a USD account. Broker lot size, tick value, minimum volume and commission can differ. For crosses or instruments without a verified contract specification, no lot size is invented. This tool does not place orders.</p>
 </section></section>
 </main><footer class="site-footer">ZENTRIX AI <span>•</span> Evidence before execution</footer>
 </div>
