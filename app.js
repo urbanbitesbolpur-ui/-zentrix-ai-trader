@@ -185,7 +185,7 @@ async function createNewConversation(){
   user_id:currentSession.user.id,title:"New chat",symbol:selectedSymbol(),active_timeframe:activeTf,chart_state:{version:1}
  }).select("id,title,symbol,active_timeframe,chart_state,created_at,updated_at,last_message_at").single();
  if(error)throw error;
- chatConversations.unshift(data);activeConversationId=data.id;
+ chatConversations.unshift(data);
  await loadConversation(data.id);
 }
 async function initChatHistory(){
