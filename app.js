@@ -53,8 +53,17 @@ function selectedAIModel(){
  const model=select?.value||saved;
  return Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,model)?model:"anthropic/claude-sonnet-5-5";
 }
-function selectedAIModelName(){return ZENTRIX_AI_MODELS[selectedAIModel()]||"AI model";}
-function syncAIModelIdentity(){const label=$("model-identity");if(label){label.textContent=selectedAIModelName().toUpperCase();label.title=selectedAIModelName()+" via Puter.js · selected model for the next request";}}
+function selectedAIProvider(){let provider="puter";try{provider=localStorage.getItem("zentrix_ai_provider")||"puter";}catch(_){}return provider==="openrouter"?"openrouter":"puter";}
+function selectedOpenRouterModel(){const field=$("openrouter-model");let saved=null;try{saved=localStorage.getItem("zentrix_openrouter_model");}catch(_){}const model=(field?.value||saved||"anthropic/claude-sonnet-4.6").trim();return /^[A-Za-z0-9._/-]{2,120}$/.test(model)?model:"anthropic/claude-sonnet-4.6";}
+function selectedAIModelName(){return selectedAIProvider()==="openrouter"?selectedOpenRouterModel():ZENTRIX_AI_MODELS[selectedAIModel()]||"AI model";}
+function syncAIProviderUI(){const provider=selectedAIProvider();const select=$("ai-provider");if(select)select.value=provider;const puterWrap=$("puter-model-wrap"),routerWrap=$("openrouter-model-wrap");if(puterWrap)puterWrap.hidden=provider!=="puter";if(routerWrap)routerWrap.hidden=provider!=="openrouter";const label=$("model-identity");if(label){label.textContent=(provider==="openrouter"?"OPENROUTER · ":"PUTER · ")+selectedAIModelName().toUpperCase();label.title=provider==="openrouter"?"OpenRouter · server-side Supabase secret · selected model for the next request":selectedAIModelName()+" via Puter.js · selected model for the next request";}}
+function syncAIModelIdentity(){syncAIProviderUI();}
+async function askOpenRouter(prompt,symbol=selectedSymbol()){
+ const model=selectedOpenRouterModel();
+ const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:"conversation",ai_provider:"openrouter",model}});
+ if(error||data?.error){let detail=data?.detail||data?.error||error?.message||"OpenRouter request failed.";if(error?.context&&typeof error.context.json==="function"){try{const body=await error.context.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}}throw new Error(detail);}
+ const answer=String(data?.analyst_response||"").trim();if(!answer)throw new Error("OpenRouter returned an empty response.");return answer;
+}
 async function askPuter(prompt){
  if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
  const model=selectedAIModel();
@@ -536,7 +545,7 @@ async function runAnalysis(prompt){
         return role+": "+(node.querySelector(".message-body")?.textContent||"").trim();
       }).filter(line=>line.length>6).join("\n");
       const conversationPrompt="You are ZENTRIX, a clear and careful AI assistant inside a private trading workspace. Answer the user's exact question naturally and directly. Use the conversation context below. Do not invent live prices, market data, news, broker information or trading signals. If the user asks for current market analysis, tell them to request Analyse so the verified market-data engine can run. Never claim to place trades or monitor continuously.\n\nRECENT CONVERSATION:\n"+recent+"\n\nUSER QUESTION:\n"+effectivePrompt;
-      const answer=await askPuter(conversationPrompt);
+      const answer=selectedAIProvider()==="openrouter"?await askOpenRouter(conversationPrompt,symbol):await askPuter(conversationPrompt);
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
@@ -562,7 +571,8 @@ async function runAnalysis(prompt){
     try{
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
       const claudePrompt="You are ZENTRIX, a professional ICT/SMC multi-timeframe market analyst. The deterministic engine below is the sole factual source. Never invent prices, candles, news, volume, order flow, entries, stops, targets or broker specifications. The engine verdict is authoritative: never upgrade NO_TRADE or INSUFFICIENT_DATA; WATCH is only a candidate, never an entry instruction. Follow this hierarchy exactly: 1H directional bias, 4H and 1D context/conflicts, 15M setup, 5M entry confirmation, 1M refinement; 30M is supplementary context. Explain each available timeframe separately. Report only actual engine-provided BSL/SSL, range high/low and equilibrium values. Explain bullish and bearish scenarios separately, but never invent entry, stop or target prices. If there is NO TRADE, still provide a useful full market read. Identify exact missing or stale timeframes and conflicting structure. Never output raw JSON or internal variable names.";
-      aiText=await askPuter(claudePrompt);
+      const fullAnalysisPrompt=claudePrompt+"\\n\\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\\n"+JSON.stringify(data);
+      aiText=selectedAIProvider()==="openrouter"?await askOpenRouter(fullAnalysisPrompt,symbol):await askPuter(fullAnalysisPrompt);
       data.ai_status="available";
     }catch(puterError){
       data.ai_status="puter_unavailable";
@@ -635,8 +645,11 @@ document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("cli
 $("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;showAuth();}});
-let savedModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");}catch(_){}
-const aiModelSelect=$("ai-model");if(aiModelSelect){if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;syncAIModelIdentity();aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
+let savedModel=null,savedProvider=null,savedRouterModel=null;try{savedModel=localStorage.getItem("zentrix_ai_model");savedProvider=localStorage.getItem("zentrix_ai_provider");savedRouterModel=localStorage.getItem("zentrix_openrouter_model");}catch(_){}
+const aiModelSelect=$("ai-model");if(aiModelSelect){if(savedModel&&Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,savedModel))aiModelSelect.value=savedModel;aiModelSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_model",aiModelSelect.value);}catch(_){}syncAIModelIdentity();setAnalysisStage(selectedAIModelName()+" selected",false);});}
+const aiProviderSelect=$("ai-provider");if(aiProviderSelect){aiProviderSelect.value=savedProvider==="openrouter"?"openrouter":"puter";aiProviderSelect.addEventListener("change",()=>{try{localStorage.setItem("zentrix_ai_provider",aiProviderSelect.value);}catch(_){}syncAIProviderUI();setAnalysisStage((aiProviderSelect.value==="openrouter"?"OpenRouter":"Puter")+" selected",false);});}
+const openRouterModelInput=$("openrouter-model");if(openRouterModelInput){if(savedRouterModel)openRouterModelInput.value=savedRouterModel;openRouterModelInput.addEventListener("change",()=>{const model=selectedOpenRouterModel();try{localStorage.setItem("zentrix_openrouter_model",model);}catch(_){}openRouterModelInput.value=model;syncAIProviderUI();setAnalysisStage(model+" selected",false);});}
+syncAIProviderUI();
 const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace(session);else showAuth();
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
