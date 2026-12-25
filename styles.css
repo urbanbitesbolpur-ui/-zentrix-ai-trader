@@ -233,7 +233,7 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 @media(max-width:600px){.analyst-meta{gap:4px}.analyst-meta .pill{font-size:7px;padding:5px 6px}.quick-actions{margin:0 -2px}.chat-actions{align-items:flex-end}.chat-tools{gap:5px}.chat-tools>span{display:none}.voice-button{padding:7px 8px!important}}
 
 /* Autonomous chart operator: drawing controls are internal, never user-facing. */
-.drawing-toolbar.ai-internal-tools{display:none!important}
+.drawing-toolbar
 #chart{position:relative;isolation:isolate}
 .zentrix-ai-cursor{position:absolute;z-index:30;left:0;top:0;opacity:0;pointer-events:none;display:flex;align-items:flex-start;gap:5px;transform:translate(8px,8px);filter:drop-shadow(0 2px 5px #000b);transition:opacity .2s ease}
 .zentrix-ai-cursor.is-active{opacity:1}
@@ -543,3 +543,28 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
 /* Live candle clock and streaming status */
 .candle-countdown{display:inline-flex;align-items:center;white-space:nowrap;padding:5px 8px;border:1px solid #365b35;border-radius:7px;background:#101d12;color:#b8f58a;font:700 9px "DM Mono",monospace;letter-spacing:.04em}
 @media(max-width:600px){.chart-title-actions{gap:6px}.chart-price{font-size:14px}.candle-countdown{font-size:8px;padding:4px 6px}}
+
+/* Visible chart controls and candle-close clock */
+.drawing-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 2px 11px;border-bottom:1px solid #ffffff12;margin-bottom:8px}
+.drawing-toolbar .drawing-label{font:9px 'DM Mono';letter-spacing:.14em;color:#b8f58a;margin-right:3px}
+.drawing-toolbar button{background:#111b12;border:1px solid #30442b;color:#cbd8c5;border-radius:6px;padding:7px 9px;font:9px 'DM Mono';cursor:pointer;white-space:nowrap}
+.drawing-toolbar button.active{background:#23371d;border-color:#8abf66;color:#e2ffd1;box-shadow:0 0 0 1px #8abf6630}
+.drawing-toolbar button:hover{border-color:#8abf66}
+.drawing-hint{font:8px 'DM Mono';color:#879581;margin-left:auto}
+#chart{position:relative;isolation:isolate}
+.candle-clock{position:absolute;z-index:26;right:76px;top:10px;display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:7px 9px;border:1px solid #587747;border-radius:8px;background:#071009ed;box-shadow:0 4px 18px #0008;pointer-events:none;min-width:108px}
+.candle-clock span{font:700 8px 'DM Mono';letter-spacing:.08em;color:#b8f58a}
+.candle-clock strong{font:700 17px 'DM Mono';line-height:1.15;color:#efffe7;font-variant-numeric:tabular-nums}
+.candle-clock small{font:7px 'DM Mono';letter-spacing:.12em;color:#92a88b}
+.candle-clock-line{position:absolute;z-index:24;top:0;bottom:0;left:calc(100% - 74px);width:1px;border-left:1px dashed #a8e879a8;pointer-events:none;display:none}
+.ai-cursor-status{min-height:17px;margin:0 0 4px;padding:0 3px;color:#c8ff9b;font:9px 'DM Mono',monospace;letter-spacing:.06em}
+.ai-cursor-status:empty{display:none}
+.chat-history-bar .danger{border-color:#653d3d;color:#ffb1a9;background:#241313}
+.chat-history-bar .danger:hover:not(:disabled){border-color:#d66d63;background:#351818}
+.chat-history-bar button:disabled{opacity:.35;cursor:not-allowed}
+@media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}.candle-clock{right:72px;top:8px;min-width:88px;padding:5px 7px}.candle-clock strong{font-size:14px}.candle-clock span{font-size:7px}}
+
+#chart[data-active-tool="pan"]{cursor:grab}
+#chart[data-active-tool="pan"]:active{cursor:grabbing}
+#chart[data-active-tool="crosshair"]{cursor:crosshair}
+#chart[data-active-tool="cursor"]{cursor:default}
