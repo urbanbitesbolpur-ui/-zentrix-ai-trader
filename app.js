@@ -188,11 +188,38 @@ function isMarketAnalysisPrompt(prompt){
   return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
     || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt);
 }
+function isLiveChartQuestion(prompt){
+  return /\b(?:can|could|do|does)\s+(?:you|zentrix)\s+(?:read|see|view|access|check)\b/i.test(prompt)
+    && /\b(?:live|current|real[- ]time)\b/i.test(prompt)
+    && /\b(?:chart|market|xauusd|xau\/usd)\b/i.test(prompt);
+}
+async function getChartAccessAnswer(symbol){
+  const [{data:status,error:statusError},{data:candle,error:candleError}]=await Promise.all([
+    supabase.functions.invoke("zentrix-status",{method:"GET"}),
+    supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price")
+      .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
+      .order("observed_at",{ascending:false}).limit(1).maybeSingle()
+  ]);
+  if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
+  const source=(status.providers||[]).find(p=>p.provider==="Twelve Data"&&p.data_category==="price");
+  const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
+  const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
+  const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
+  const maxAge={"1m":120000,"5m":600000,"15m":1800000,"30m":3600000,"1h":7200000,"4h":28800000,"1d":172800000}[activeTf]||120000;
+  const fresh=!candleError&&source?.status==="connected"&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
+  const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
+  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic Twelve Data snapshots, not tick-by-tick streaming.";
+  const reason=String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
+    ?"Twelve Data has rate-limited the free API allowance."
+    :"The provider is not currently confirming a healthy live feed.";
+  return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
+}
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
-  const symbol=selectedSymbol();const marketMode=isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
+  const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const marketMode=!chartAccessQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
   const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking verified market data for this analysis.":"");
   try{
+    if(chartAccessQuestion){wait.querySelector("p").textContent=await getChartAccessAnswer(symbol);return;}
     if(marketMode){
       const sync=await syncMarket(symbol,"analysis");
       if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
