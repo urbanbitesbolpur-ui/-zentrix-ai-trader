@@ -209,7 +209,7 @@ setInterval(()=>{
 document.addEventListener("visibilitychange",()=>{
   if(currentSession&&document.visibilityState==="visible"&&Date.now()-lastSyncAt>=AUTO_SYNC_MS){
     syncMarket(selectedSymbol(),"auto",activeTf);
-  } else if(currentSession&&document.visibilityState==="visible"){
+  } else if(currentSession&&document.visibilityState==="visible"&&chartMode==="zentrix"){
     loadChart();
   }
 });
