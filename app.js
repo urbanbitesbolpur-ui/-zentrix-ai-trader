@@ -737,17 +737,22 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
       if(error)throw new Error(error.message||"Market-data request failed");
-      if(!data||data.error||data.ok!==true)throw new Error(data?.note||data?.detail||data?.error||"Provider did not confirm a successful sync");
+      if(!data||data.error||data.ok!==true)throw new Error(data?.error==="OANDA_API_TOKEN_MISSING"?"OANDA_API_TOKEN_MISSING":data?.detail||data?.error||data?.note||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
       if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles refreshed from "+(data.provider||"the configured provider")+". "+(data.note||""));
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
-      syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent="SYNC PAUSED";
-      $("feed-detail").textContent="Twelve Data refresh paused for 3 minutes after a provider error: "+message+". Existing candles remain available with their original timestamps.";
-      if(reason==="manual")addMessage("assistant","DATA FEED","Twelve Data could not refresh right now. Zentrix has paused further requests for 3 minutes to avoid exhausting the free API allowance. Existing candles are unchanged.");
+      const oandaSetupMissing=message==="OANDA_API_TOKEN_MISSING";
+      if(oandaSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
+      $("feed-label").textContent=oandaSetupMissing?"OANDA FEED NEEDS SETUP":"SYNC PAUSED";
+      $("feed-detail").textContent=oandaSetupMissing
+        ?"Gold is reserved for OANDA:XAUUSD. Add OANDA_API_TOKEN in Supabase Edge Function secrets; no Twelve Data candles or ticks will be substituted for the OANDA feed."
+        :"The configured market-data provider refresh failed. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain available with their original timestamps.";
+      if(reason==="manual")addMessage("assistant","DATA FEED",oandaSetupMissing
+        ?"OANDA:XAUUSD is ready for the OANDA feed adapter, but its server-side API token has not been added yet. Add OANDA_API_TOKEN in Supabase Edge Function secrets. Do not paste the token into this chat."
+        :"The configured market-data provider could not refresh. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
