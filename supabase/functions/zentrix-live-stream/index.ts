@@ -101,15 +101,15 @@ Deno.serve(async (req: Request) => {
             });
           } else if (payload.event === "subscribe-status") {
             send({ type: "subscription_status", payload });
-            if (Array.isArray(payload.fails) && payload.fails.length) send({ type: "stream_error", message: "Provider rejected the symbol subscription. Check Twelve Data WebSocket plan and symbol access.", details: payload.fails });
+            if (Array.isArray(payload.fails) && payload.fails.length) send({ type: "stream_error", permanent: true, message: "Provider rejected the symbol subscription. Check Twelve Data WebSocket plan and symbol access.", details: payload.fails });
           } else if (payload.status === "error" || payload.event === "error") {
-            send({ type: "stream_error", message: String(payload.message || payload.code || "Provider stream error").slice(0, 300) });
+            send({ type: "stream_error", permanent: true, message: String(payload.message || payload.code || "Provider stream error").slice(0, 300) });
           }
         } catch (_) {
           send({ type: "stream_error", message: "Unrecognised market-data message received." });
         }
       };
-      upstream.onerror = () => send({ type: "stream_error", message: "Twelve Data live stream connection failed." });
+      upstream.onerror = () => send({ type: "stream_error", permanent: false, message: "Twelve Data live stream connection failed; reconnecting." });
       upstream.onclose = () => {
         if (!closed) {
           send({ type: "stream_disconnected", provider: "Twelve Data", server_time: new Date().toISOString() });
