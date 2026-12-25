@@ -144,7 +144,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       if(error)throw new Error(error.message||"Twelve Data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
-      await loadChart();await loadFeedStatus();
+      if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
       return data;
     }catch(err){
@@ -364,10 +364,12 @@ async function runAnalysis(prompt){
     if(marketMode){
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
        for(const tf of requiredFrames){
-         setAnalysisStage("Refreshing "+symbol+" "+tf+" candles…",true);wait.querySelector(".message-body").textContent="Checking market data · "+tf+" timeframe…";
+         setAnalysisStage("Checking "+symbol+" "+tf+" data freshness…",true);wait.querySelector(".message-body").textContent="Checking stored "+tf+" candles…";
          const synced=await syncMarket(symbol,"analysis",tf);
          if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
+         wait.querySelector(".message-body").textContent=synced.cached?"Using already-fresh "+tf+" candles.":"Updated "+tf+" candles successfully.";
        }
+       await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
      const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
