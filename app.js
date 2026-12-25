@@ -221,7 +221,7 @@ async function getChartAccessAnswer(symbol){
   return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
 }
 function isFeedProbePrompt(prompt){
-  return /\\b(?:test|check|probe)\\b/i.test(prompt) && /\\b(?:biquote|alternate feed|alternative feed|other feed)\\b/i.test(prompt);
+  return /\b(?:test|check|probe)\b/i.test(prompt) && /\b(?:biquote|alternate feed|alternative feed|other feed)\b/i.test(prompt);
 }
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
@@ -235,7 +235,7 @@ async function runAnalysis(prompt){
       const q=data.quote||{}, h=data.health||{}, c=data.candles||{};
       const stamp=q.timestamp?new Date(q.timestamp).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not supplied";
       const price=q.mid!==null&&q.mid!==undefined?String(q.mid):"unavailable";
-      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE":"NO FRESH QUOTE CONFIRMED")+"\\nHealth: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\\n\\nThis is a read-only diagnostic. BiQuote is indicative and may differ from OANDA:XAUUSD. It is not connected to trade analysis and is not approved for trading decisions. Compare it with TradingView while the market is open.";
+      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE":"NO FRESH QUOTE CONFIRMED")+"\nHealth: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nThis is a read-only diagnostic. BiQuote is indicative and may differ from OANDA:XAUUSD. It is not connected to trade analysis and is not approved for trading decisions. Compare it with TradingView while the market is open.";
       return;
     }
     if(marketMode){
