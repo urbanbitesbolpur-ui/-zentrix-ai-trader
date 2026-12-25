@@ -613,6 +613,16 @@ Deno.serve(async (req: Request) => {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
         methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. ICT/SMC concepts are available but are not mandatory for the narrative. Volume-derived methods are unavailable without volume data.",
+        method_modules: [
+          { family: "trend", status: "calculated", methods: ["EMA 20/50/200", "ADX 14"] },
+          { family: "momentum", status: "calculated", methods: ["RSI 14", "confirmed RSI divergence", "MACD 12/26/9"] },
+          { family: "volatility", status: "calculated", methods: ["ATR 14", "Bollinger Bands 20/2"] },
+          { family: "breakout", status: "calculated", methods: ["Prior 20-bar Donchian range"] },
+          { family: "fibonacci", status: "reference_only", methods: ["Rolling 60-bar retracement references"], limitation: "Not a confirmed impulse or standalone signal." },
+          { family: "market_structure", status: "calculated", methods: ["Confirmed swing pivots", "BOS/MSS", "FVG and order-block candidates", "Liquidity sweeps"] },
+          { family: "volume", status: "unavailable", methods: ["VWAP", "OBV", "Volume profile", "Wyckoff volume-spread analysis"], limitation: "No trusted volume field is supplied by the current candle feed." },
+          { family: "pattern_models", status: "qualitative_only", methods: ["Elliott wave", "Harmonic patterns", "Wyckoff phases"], limitation: "No deterministic validation module is implemented for these pattern families yet." },
+        ],
         structural_filter: {
           method: "ICT/SMC structure",
           requested_by_user: explicitIctSmcMethod,
