@@ -27,7 +27,7 @@ function initChart(){
   candleSeries=chart.addCandlestickSeries({upColor:"#b8f58a",downColor:"#ff8585",borderUpColor:"#b8f58a",borderDownColor:"#ff8585",wickUpColor:"#b8f58a",wickDownColor:"#ff8585"});
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
-  if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});chartResizeObserver.observe(host);}
+  if("ResizeObserver" in window){chartResizeObserver=new ResizeObserver(()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});chartResizeObserver.observe(host);}
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0)chart.applyOptions({width:host.clientWidth,height:host.clientHeight});});
 }
 async function loadChart(){
@@ -47,7 +47,7 @@ async function loadChart(){
     const valid=Number.isFinite(t)&&[r.open_price,r.high_price,r.low_price,r.close_price].every(v=>v!==null&&Number.isFinite(Number(v)));
     if(!valid||seen.has(t))return false;seen.add(t);return true;
   }).reverse();
-  if(!rows.length){candleSeries.setData([]);chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  if(!rows.length){candleSeries.setData([]);drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
   const series=rows.map(r=>({time:Math.floor(new Date(r.observed_at).getTime()/1000),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)}));
   candleSeries.setData(series);
   drawChartOverlays();
@@ -313,3 +313,4 @@ const {data:{session}}=await supabase.auth.getSession();if(session)showWorkspace
 
 // Suggested prompts are shortcuts into the same verified analysis workflow.
 document.querySelectorAll("[data-prompt]").forEach(button=>button.addEventListener("click",()=>{ $("prompt").value=button.dataset.prompt; $("chat-form").requestSubmit(); }));
+$("overlay-toggle")?.addEventListener("click",()=>{overlaysEnabled=!overlaysEnabled;$("overlay-toggle").textContent=overlaysEnabled?"ICT / SMC ON":"ICT / SMC OFF";drawChartOverlays();});
