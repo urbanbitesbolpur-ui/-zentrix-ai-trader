@@ -658,6 +658,8 @@ async function runAnalysis(prompt){
       return;
     }
     if(marketMode){
+       aiStructureDrawings=[];
+       aiOverlaySelection=[];
        overlaysEnabled=false;
        drawChartOverlays();
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
@@ -707,6 +709,7 @@ async function runAnalysis(prompt){
       if(wantsChartDraw){
         const genericStructure=/\b(?:draw|mark|plot)\b.{0,35}\b(?:important\s+)?structure\b/i.test(effectivePrompt);
         if(genericStructure){
+          aiOverlaySelection=["__ai_structure_only__"];
           const built=buildAIStructureDrawings();
           if(built.ok){
             drawChartOverlays();
