@@ -473,7 +473,11 @@ function drawChartOverlays(){
  c.restore();
 }
 function overlayFollowup(prompt){
- const p=String(prompt||"").toLowerCase(),show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
+ const raw=String(prompt||"").trim(),p=raw.toLowerCase();
+ // Only intercept short chart-display controls. Long analytical requests that mention
+ // drawing concepts must continue into the market-data engine and selected AI model.
+ if(raw.length>110||/\b(analy[sz]e|analysis|scan|trade|setup|signal|multi[- ]?timeframe|ict|smc|scenario|entry|target|stop loss|market data|ohlc)\b/i.test(raw))return false;
+ const show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
  const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
  if(!(show||why||hide)||!(ob||fvg||liq||ind||pd||ev||/\ball\b/.test(p)))return false;
  if(hide){
