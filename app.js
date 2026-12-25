@@ -1083,7 +1083,6 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
       return;
     }
-    const safeDecision=useStructuralTradeGate?String(data.decision||"NO_TRADE").toUpperCase():(data.data_quality==="verified"?"METHOD_REVIEW":"INSUFFICIENT_DATA");
     if(marketMode){
       latestAnalysis={...data,stale:false};
       overlaysEnabled=wantsChartDraw;
@@ -1136,7 +1135,9 @@ async function runAnalysis(prompt){
       ?"NO ACTIONABLE TRADE — validated market data is not fully verified across the required timeframes."
       :newsGateFailed
         ?"NO ACTIONABLE TRADE — the economic calendar is not confirmed fresh and clear of high-impact events."
-        :"METHOD-SPECIFIC REVIEW — the AI may assess the requested or best-fit method from supplied evidence. No broker-verified position size is available.";
+        :data.ai_status==="openrouter_unavailable"
+          ?"AI METHOD REVIEW UNAVAILABLE — the selected model did not complete an assessment, so no actionable recommendation is available."
+          :"METHOD-SPECIFIC REVIEW — the AI may assess the requested or best-fit method from supplied evidence. No broker-verified position size is available.";
     const responseText=aiText
       ? (marketMode
         ? (explicitTradeDecision
