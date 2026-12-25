@@ -402,7 +402,7 @@ function updateCandleCountdown(){
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
  let nextClose=Number.isFinite(last)?last+step*2:Math.floor(now/step)*step+step;
- while(nextClose<=now)nextClose+=step;
+ if(nextClose<=now)nextClose+=(Math.floor((now-nextClose)/step)+1)*step;
  const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
  el.textContent=step>=3600?String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0"):String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
@@ -703,7 +703,7 @@ async function loadChart(){
   const maxAge=tfMaxAgeMs[activeTf]||120000;
   const candleFreshness=age>=0&&age<=maxAge?"FRESH":age>=0&&age<=maxAge*2?"AGING":"STALE";
   const freshness=candleFreshness;
-  $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
+  $("chart-meta").textContent=tfLabels[activeTf]+" · "+activeChartProvider+(symbol==="XAUUSD"&&activeChartProvider!=="OANDA"?" reference only · OANDA feed pending":"")+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
   $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. Historical REST candles; live tick stream is separate.";
   restoreLiveStreamStatus();
