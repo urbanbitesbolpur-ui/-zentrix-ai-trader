@@ -786,11 +786,13 @@ function restoreLiveStreamStatus(){
  return true;
 }
 async function loadFeedStatus(){
+  const providerName=selectedSymbol()==="XAUUSD"||activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
+  let candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
+    .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf);
+  candleQuery=providerName==="OANDA v20"?candleQuery.filter("raw_metadata->>provider_name","eq","OANDA"):candleQuery;
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
-      .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
-      .order("observed_at",{ascending:false}).limit(1).maybeSingle()
+    candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
   ]);
   if(error){
     priceSourceTrusted=false;
@@ -801,7 +803,7 @@ async function loadFeedStatus(){
     return;
   }
   const providers=data?.providers||[];
-  const source=providers.find(p=>p.data_category==="price"&&p.provider==="Twelve Data");
+  const source=providers.find(p=>p.data_category==="price"&&p.provider===providerName);
   const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
   const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
   const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
@@ -810,16 +812,16 @@ async function loadFeedStatus(){
   const providerReady=Boolean(recent&&source?.terms_verified===true);
   priceSourceTrusted=Boolean(providerReady&&candleFresh);
   const ready=priceSourceTrusted;
-  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
+  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS PENDING":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
   $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
-  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
+  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"&&!source?.terms_verified?"OANDA DATA · TERMS NOT VERIFIED":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
   $("feed-detail").textContent=ready
-    ?"Twelve Data · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; not licensed for public display or redistribution. Periodic REST snapshots, not tick-by-tick streaming."
+    ?providerName+" · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; periodic REST snapshots, not necessarily tick-by-tick streaming."
     :providerReady
       ?"Twelve Data is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
       :source?.status==="connected"
         ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
-        :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
+        :providerName+" is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
   if(restoreLiveStreamStatus())return;
   drawChartOverlays();
 }
