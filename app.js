@@ -108,7 +108,7 @@ document.addEventListener("visibilitychange",()=>{
 });
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
 function formatAnalystResponse(raw,symbol){
-  let text=String(raw||"").replace(/\\\\n/g,"\n").replace(/\r/g,"");
+  let text=String(raw||"").replace(/\\n/g,"\n").replace(/\r/g,"");
   text=text.replace(/\*\*/g,"").replace(/[*_`#]/g,"");
   text=text.replace(/^\s*(?:[-•]|\d+[.)])\s*/gm,"");
   text=text.replace(/^\s*XAUUSD\s*$/gim,"").trim();
