@@ -319,7 +319,11 @@ function renderAnalysis(d){
 }
 function isMarketAnalysisPrompt(prompt){
   return /\b(analy[sz]e|analysis|scan|market structure|current structure|current market|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
-    || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt);
+    || /\b(buy|sell)\s+(candidate|setup|signal)\b/i.test(prompt)
+    || /\b(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short|buy|sell)\b/i.test(prompt)
+    || /\b(?:where|what|which)\s+(?:is\s+)?(?:the\s+)?(?:long|short)\s+(?:entry|entry\s+point|setup)\b/i.test(prompt)
+    || /\b(?:at\s+)?what\s+point\s+(?:should\s+i\s+)?(?:go|enter|take)\s+(?:for\s+)?(?:long|short)\b/i.test(prompt)
+    || /\b(?:long|short)\s+(?:now|entry|setup|position)\b/i.test(prompt);
 }
 function isLiveChartQuestion(prompt){
   return /\b(?:can|could|do|does)\s+(?:you|zentrix)\s+(?:read|see|view|access|check)\b/i.test(prompt)
@@ -355,7 +359,12 @@ function isFeedProbePrompt(prompt){
 }
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
-  const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
+  const symbol=selectedSymbol();
+  const priorUserMessages=[...document.querySelectorAll(".chat-message.user .message-body")].map(el=>el.textContent.trim()).filter(Boolean);
+  const previousTradingIntent=[...priorUserMessages].reverse().find(text=>/\b(?:long|short)\b/i.test(text)&&/\b(?:go|enter|take|should|point|entry|position)\b/i.test(text));
+  const isBareSymbol=/^[A-Z0-9._/-]{3,24}$/i.test(prompt.trim())&&Boolean(instruments.some(x=>String(x.symbol||x).toUpperCase()===prompt.trim().toUpperCase()));
+  const effectivePrompt=isBareSymbol&&previousTradingIntent?previousTradingIntent+" Asset: "+symbol:prompt;
+  const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&(isMarketAnalysisPrompt(prompt)||isMarketAnalysisPrompt(effectivePrompt));addMessage("user","YOU",prompt);
   if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
   try{
@@ -380,7 +389,7 @@ async function runAnalysis(prompt){
        await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Reviewing structure, liquidity and timeframe alignment…":"Generating the answer…",true);wait.classList.add("is-loading");
-     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt,mode:marketMode?"market":"conversation"}});
+     const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:effectivePrompt,mode:marketMode?"market":"conversation"}});
     if(error||data?.error){
       let message=data?.detail||data?.error||error?.message||"Unknown error";
       if(error?.context&&typeof error.context.json==="function"){
