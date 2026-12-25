@@ -10,6 +10,7 @@ let userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=false, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null;
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
+const tfMaxAgeMs={"1m":120000,"5m":360000,"15m":1800000,"30m":3600000,"1h":7200000,"4h":28800000,"1d":172800000};
 function kolkataDate(time,withDate=true){
  const ms=typeof time==="number"?time*1000:time&&typeof time==="object"?Date.UTC(time.year,time.month-1,time.day):NaN;
  if(!Number.isFinite(ms))return "";
@@ -48,11 +49,12 @@ const ZENTRIX_AI_MODELS={
 };
 function selectedAIModel(){
  const select=$("ai-model");
- const saved=localStorage.getItem("zentrix_ai_model");
+ let saved=null;try{saved=localStorage.getItem("zentrix_ai_model");}catch(_){}
  const model=select?.value||saved;
  return Object.prototype.hasOwnProperty.call(ZENTRIX_AI_MODELS,model)?model:"anthropic/claude-sonnet-5-5";
 }
 function selectedAIModelName(){return ZENTRIX_AI_MODELS[selectedAIModel()]||"AI model";}
+function syncAIModelIdentity(){const label=$("model-identity");if(label){label.textContent=selectedAIModelName().toUpperCase();label.title=selectedAIModelName()+" via Puter.js · selected model for the next request";}}
 async function askPuter(prompt){
  if(!window.puter?.ai?.chat)throw new Error("Puter.js did not load. Check your connection and reload.");
  const model=selectedAIModel();
@@ -180,10 +182,11 @@ async function loadChart(){
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");return;}
   const seen=new Set();
   const rows=(data||[]).filter(r=>{
-    const t=Math.floor(new Date(r.observed_at).getTime()/1000);
-    const valid=Number.isFinite(t)&&[r.open_price,r.high_price,r.low_price,r.close_price].every(v=>v!==null&&Number.isFinite(Number(v)));
-    if(!valid||seen.has(t))return false;seen.add(t);return true;
-  }).reverse();
+    const t=candleOpenTime(r,activeTf),o=Number(r.open_price),h=Number(r.high_price),l=Number(r.low_price),c=Number(r.close_price);
+    const valid=Number.isFinite(t)&&[o,h,l,c].every(Number.isFinite)&&h>=Math.max(o,c,l)&&l<=Math.min(o,c,h);
+    const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
+    if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
+  }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
   if(!rows.length){candleSeries.setData([]);drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);
@@ -195,7 +198,8 @@ async function loadChart(){
   $("chart-time").textContent="CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   $("chart-empty").style.display="none";
   const age=Date.now()-new Date(last.observed_at).getTime();
-  const candleFreshness=age>=0&&age<120000?"FRESH":age>=0&&age<600000?"AGING":"STALE";
+  const maxAge=tfMaxAgeMs[activeTf]||120000;
+  const candleFreshness=age>=0&&age<=maxAge?"FRESH":age>=0&&age<=maxAge*2?"AGING":"STALE";
   const freshness=candleFreshness;
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
