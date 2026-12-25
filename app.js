@@ -107,6 +107,17 @@ document.addEventListener("visibilitychange",()=>{
   }
 });
 $("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf));});
+function formatAnalystResponse(raw,symbol){
+  let text=String(raw||"").replace(/\\\\n/g,"\n").replace(/\r/g,"");
+  text=text.replace(/\*\*/g,"").replace(/[*_`#]/g,"");
+  text=text.replace(/^\s*(?:[-•]|\d+[.)])\s*/gm,"");
+  text=text.replace(/^\s*XAUUSD\s*$/gim,"").trim();
+  text=text.replace(/What’s missing/gi,"What's missing");
+  text=text.replace(/\s*(Decision|Why|What's missing|What is missing|Next safe action)\s*:\s*/gi,"\n\n$1: ");
+  text=text.replace(/\n{3,}/g,"\n\n");
+  text=text.replace(/(?:Execution status|Manual execution only)[\s\S]*$/i,"").trim();
+  return symbol+"\n\n"+text+"\n\nExecution status: Manual execution only. No order has been placed.";
+}
 function renderAnalysis(d){
   const a=d.analysis||{}, t=a.timeframes||{}, c=a.confirmations||{};
   const decision=String(d.decision||a.decision||"NO_TRADE").toUpperCase();
@@ -166,7 +177,7 @@ async function runAnalysis(prompt){
     const safeDecision=String(data.decision||"NO_TRADE").toUpperCase();
     const aiText=String(data.analyst_response||"").trim();
     const heading=safeDecision==="WATCH"?"POTENTIAL SETUP":safeDecision==="INSUFFICIENT_DATA"?"ANALYSIS UNAVAILABLE":"NO TRADE";
-    wait.querySelector("p").textContent=aiText ? heading+" · "+symbol+"\\n\\n"+aiText+"\\n\\nManual execution only. No order has been placed." : renderAnalysis(data);
+    wait.querySelector("p").textContent=aiText ? formatAnalystResponse(aiText,symbol) : renderAnalysis(data);
   }catch(err){wait.querySelector("p").textContent="NO TRADE — request failed safely: "+(err.message||"Unknown error");}
   finally{busy=false;$("send-analysis").disabled=false;}
 }
