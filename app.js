@@ -370,7 +370,7 @@ async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
   const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
   if(overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
-  const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
+  const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);
   try{
     if(chartAccessQuestion){wait.querySelector(".message-body").textContent=await getChartAccessAnswer(symbol);return;}
     if(feedProbeQuestion){
@@ -385,6 +385,7 @@ async function runAnalysis(prompt){
     if(marketMode){
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
        for(const tf of requiredFrames){
+         setAnalysisStage("Refreshing "+symbol+" "+tf+" candles…",true);wait.querySelector(".message-body").textContent="Checking market data · "+tf+" timeframe…";
          const synced=await syncMarket(symbol,"analysis",tf);
          if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed for "+tf+". Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
        }
