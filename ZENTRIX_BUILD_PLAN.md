@@ -21,18 +21,32 @@ This file is the implementation source of truth for the user-provided ZENTRIX pr
 - Chart overlay canvas exists; drawings are hidden by default.
 - Current price provider code includes Twelve Data symbols including XAUUSD, XAGUSD, FX, crypto and ETF proxies.
 
-### Gaps found in the baseline
-- No voice-call interface or voice capture flow.
-- No selectable AI model/strength or thinking-level controls.
-- No automatic-vs-approval workflow for an analysis plan.
-- No visible four-step progress checklist with per-step completion and current action.
-- No complete drawing toolbar for line/zone/Fibonacci/wave/text/eraser and no verified drag/edit/delete workflow.
-- No verified countdown timer, full-screen answer mode, or full-screen chart mode.
-- No end-to-end trade lifecycle monitor for PENDING/ACTIVE/TARGET HIT/STOPPED/CANCELLED.
-- No verified entry/stop/target alert delivery.
-- News ingestion is not Forex Factory; current database has a ShowMyTrades calendar provider and its terms flag is not verified.
-- No historical replay/backtest acceptance harness was found in the frontend audit.
-- Current data provider coverage and licensing/display rights must be revalidated before broad distribution or extra symbols are enabled.
+### Current verified gaps after the 2026-12-25 audit
+
+- Market data currently stored for only XAUUSD, BTCUSD and EURUSD. XAUUSD and BTCUSD have all seven timeframes; EURUSD currently has only 1m, 5m and 1h. Other selectable symbols are supported by the provider mapping but are not yet populated/verified.
+- The latest Twelve Data sync visible in the database was 2026-12-25 06:41 UTC. At the audit, the latest intraday candles were stale; the app must say so and block trade qualification rather than call them live.
+- The ShowMyTrades economic-calendar source is connected but `terms_verified=false`. Calendar freshness therefore cannot pass the trade gate. Do not change this flag until the source terms and intended use are reviewed.
+- No verified broker specifications, broker bid/ask, executable spread or broker-side risk model are configured. The engine can only produce a WATCH candidate, never an executable trade plan.
+- No historical replay/backtest fixture suite exists yet. The current SMC heuristics still need known-answer fixtures for pivots, BOS/CHoCH, sweeps, FVG mitigation, order blocks and dealing ranges.
+- The chart has drawing tools and AI overlays, but user drag/edit/delete acceptance testing and coordinate-stability tests are not complete.
+- No automatic-vs-approval workflow, four-step analysis checklist, verified countdown, full-screen modes, full trade lifecycle monitor or end-to-end alert delivery acceptance test.
+- Voice input and read-aloud are present; continuous voice conversation is not.
+- Six Puter model choices are present and one is selected per request. Multi-model consensus/side-by-side comparison is not implemented.
+- QQQ, SPY and DIA are ETF proxies, not Nasdaq/S&P/Dow futures or index CFD feeds. Do not label them as NQ/ES/YM.
+- Twelve Data is currently used through periodic REST candle snapshots, not a tick-by-tick broker feed. The individual Basic plan is for personal/internal use only; do not expose the market data to public users, customers or clients.
+- Supabase security audit now reports one remaining warning: leaked-password protection is disabled. This setting must be enabled in Supabase Auth dashboard; it is not exposed through the available project-management action.
+- No real order execution exists. Manual execution only remains mandatory.
+
+### Audit fixes deployed on 2026-12-25
+
+- Updated analysis hierarchy: 1H directional bias, 4H/1D context and conflict check, 15M setup, 5M entry confirmation, 1M refinement; 30M is supplementary.
+- Corrected equilibrium/premium-discount dealing range to use the actual highest high and lowest low of the same latest 30 closed candles, instead of mixing unrelated recent swing pivots.
+- Engine ingestion now accepts only valid, non-delayed, explicitly closed candles with finite timestamps and deduplicates identical candle-open times.
+- Updated freshness windows to account for REST candle-processing latency while retaining strict per-timeframe stale-data blocking.
+- Chart rendering now validates OHLC invariants, closed-candle metadata, quality and candle-open-time ordering; the feed badge checks the selected symbol/timeframe candle, not only the provider heartbeat.
+- Added exchange-timezone conversion for daily US ETF proxy candles so daily bars are not incorrectly treated as UTC wall-clock timestamps.
+- Kept the deterministic engine verdict authoritative in the visible AI explanation.
+- Hardened database client grants: removed anonymous table access, removed unnecessary powerful client privileges, and moved the owner-check SECURITY DEFINER helper into the private schema.
 
 ## Delivery stages and gates
 
