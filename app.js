@@ -611,7 +611,7 @@ async function loadChart(){
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
     .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
     .order("observed_at",{ascending:false}).limit(500);
-  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");return;}
+  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const seen=new Set();
   const rows=(data||[]).filter(r=>{
     const t=candleOpenTime(r,activeTf),o=Number(r.open_price),h=Number(r.high_price),l=Number(r.low_price),c=Number(r.close_price);
@@ -619,7 +619,7 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   drawChartOverlays();
@@ -636,6 +636,7 @@ async function loadChart(){
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
   $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. Historical REST candles; live tick stream is separate.";
+  restoreLiveStreamStatus();
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
@@ -696,6 +697,24 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
   };
   drawChartOverlays();
 }
+function restoreLiveStreamStatus(){
+ if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
+ const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+ if(age===null){
+  $("feed-label").textContent="LIVE STREAM CONNECTED · WAITING FOR FIRST TICK";
+  $("feed-pill").textContent="STREAM CONNECTED";$("feed-pill").className="pill good";
+  $("feed-detail").textContent="The secure Twelve Data stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
+ }else if(age<=30){
+  $("feed-label").textContent="LIVE · TWELVE DATA";
+  $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
+  $("feed-detail").textContent="Twelve Data live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
+ }else{
+  $("feed-label").textContent="STREAM CONNECTED · NO RECENT TICK";
+  $("feed-pill").textContent="NO RECENT TICK";$("feed-pill").className="pill warn";
+  $("feed-detail").textContent="The WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
+ }
+ return true;
+}
 async function loadFeedStatus(){
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
@@ -705,6 +724,7 @@ async function loadFeedStatus(){
   ]);
   if(error){
     priceSourceTrusted=false;
+    if(restoreLiveStreamStatus())return;
     $("feed-label").textContent="STATUS CHECK FAILED";
     $("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill warn";
     $("feed-detail").textContent="ZENTRIX could not retrieve provider status. Existing chart data is not automatically considered fresh.";
@@ -730,6 +750,7 @@ async function loadFeedStatus(){
       :source?.status==="connected"
         ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
         :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
+  if(restoreLiveStreamStatus())return;
   drawChartOverlays();
 }
 
