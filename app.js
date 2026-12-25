@@ -397,7 +397,7 @@ function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
- let nextClose=Number.isFinite(last)?last+step*2:Math.floor(now/step)*step+step;
+ let nextClose=Number.isFinite(last)?last+(liveCandle&&liveCandle.time===last?step:step*2):Math.floor(now/step)*step+step;
  if(nextClose<=now)nextClose+=(Math.floor((now-nextClose)/step)+1)*step;
  const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
