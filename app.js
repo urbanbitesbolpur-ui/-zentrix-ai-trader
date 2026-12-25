@@ -301,10 +301,10 @@ function scheduleLiveReconnect(symbol,generation){
 function connectLiveMarketStream(){
   if(!currentSession||!currentSession.access_token||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
-  if(symbol==="XAUUSD"||activeChartProvider==="OANDA"){
+  if(activeChartProvider==="OANDA"){
     closeLiveMarketStream(false);
     $("feed-label").textContent=activeChartProvider==="OANDA"?"OANDA CANDLES · NO MIXED LIVE FEED":"OANDA GOLD FEED REQUIRED";
-    $("feed-detail").textContent="ZENTRIX will not mix Twelve Data ticks into OANDA candles. The candle clock remains aligned to the selected timeframe; OANDA historical candles refresh separately.";
+    $("feed-detail").textContent="The selected OANDA candle feed does not use the Twelve Data tick stream. The candle clock follows the selected candle timestamps.";
     return;
   }
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
@@ -375,38 +375,39 @@ function applyLiveTick(tick){
   $("chart-time").textContent=(liveCandlePartial?"LIVE CANDLE · PARTIAL SINCE CONNECTION":"LIVE CANDLE · STREAM BUILT")+" · "+new Date(timeMs).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   $("feed-label").textContent="LIVE · "+tick.provider;
   $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
-  $("feed-detail").textContent=tick.provider+" · "+tick.symbol+" · last tick "+Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000))+"s ago. Bid "+(tick.bid??"—")+" / Ask "+(tick.ask??"—")+". First candle after connecting is marked partial; live ticks are not substituted for broker execution prices.";
+  $("feed-detail").textContent=tick.provider+" · "+tick.symbol+" · last tick "+Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000))+"s ago. Bid "+(tick.bid??"—")+" / Ask "+(tick.ask??"—")+". First candle after connecting is marked partial; live ticks are reference data, not execution prices.";
   if(latestAnalysis)latestAnalysis.stale=true;
-  chart?.timeScale().scrollToRealTime();drawChartOverlays();
+  chart?.timeScale().scrollToRealTime();updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
 }
 function updateCandleClockProvider(){
- const el=$("candle-clock-provider");if(!el)return;
- const symbol=selectedSymbol();
- if(symbol==="XAUUSD"&&activeChartProvider!=="OANDA")el.textContent="OANDA FEED REQUIRED";
- else el.textContent=activeChartProvider.toUpperCase()+" · "+symbol;
+ const el=$("candle-clock-price");if(!el)return;
+ const price=Number(candleSeries?.data?.().at(-1)?.close);
+ el.textContent=Number.isFinite(price)?price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6}):"—";
 }
 function updateCandleClockAnchor(){
- const line=$("candle-clock-line");if(!line)return;
- const last=barTimes.at(-1),step=tfSeconds[activeTf]||60;
- let x=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)+step):null;
- if(x===null||x===undefined||!Number.isFinite(x)){
-  const previous=Number.isFinite(Number(last))?chart?.timeScale().timeToCoordinate(Number(last)):null;
-  const spacing=Number(chart?.timeScale().options?.().barSpacing)||8;
-  x=previous===null||previous===undefined?null:previous+spacing;
- }
- if(x===null||x===undefined||!Number.isFinite(x)){line.style.display="none";return;}
- line.style.display="block";line.style.left=Math.max(0,Math.min($("chart").clientWidth-1,x))+"px";
+ const line=$("candle-clock-line");if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
+ const last=candleSeries.data().at(-1),price=Number(last?.close);
+ const y=Number.isFinite(price)?candleSeries.priceToCoordinate(price):null;
+ const plotWidth=chart.timeScale().width();
+ if(y===null||!Number.isFinite(y)||!Number.isFinite(plotWidth)||plotWidth<=0){line.style.display="none";return;}
+ line.style.display="block";line.style.left="0px";line.style.width=plotWidth+"px";line.style.top=Math.max(0,Math.min($("chart").clientHeight-1,y))+"px";
+ const label=$("candle-clock");if(label){const labelHeight=label.offsetHeight||36;label.style.top=Math.max(0,Math.min($("chart").clientHeight-labelHeight,y-labelHeight/2))+"px";}
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
- let nextClose=Number.isFinite(last)?last+step*2:Math.floor(now/step)*step+step;
- if(nextClose<=now)nextClose+=(Math.floor((now-nextClose)/step)+1)*step;
+ if(!Number.isFinite(last)){el.textContent="--:--";return;}
+ // Stored history contains closed candles; a live stream may append the forming candle.
+ // Infer the candle state from its feed timestamp so reconnects do not reset the clock.
+ const candleIsForming=last+step>now;
+ const nextClose=last+(candleIsForming?step:step*2);
+ // Never roll a stale or closed-market timestamp forward to an invented future candle.
+ if(nextClose<=now){el.textContent="--:--";updateCandleClockProvider();updateCandleClockAnchor();return;}
  const remaining=Math.max(0,Math.ceil(nextClose-now));
  const hh=Math.floor(remaining/3600),mm=Math.floor((remaining%3600)/60),ss=remaining%60;
  el.textContent=step>=3600?String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0"):String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
- updateCandleClockAnchor();
+ updateCandleClockProvider();updateCandleClockAnchor();
 }
 setInterval(updateCandleCountdown,1000);
 
@@ -661,7 +662,7 @@ function applyRealtimeCandle(row){
   candleSeries.update({time,open:values[0],high:values[1],low:values[2],close:values[3]});if(!barTimes.length||time>barTimes[barTimes.length-1])barTimes.push(time);
   $("chart-price").textContent=values[3].toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent="CANDLE: "+new Date(row.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-  if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
+  updateCandleClockProvider();updateCandleClockAnchor();if(latestAnalysis)latestAnalysis.stale=true;drawChartOverlays();
   if(status)status.textContent="New candle received · saved marks retained as reference; re-analyse to refresh";
 }
 async function loadChart(){
@@ -669,7 +670,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":symbol==="XAUUSD"?"Twelve Data reference only · OANDA:XAUUSD feed pending":"Twelve Data history + live ticks");
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -690,7 +691,7 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage(symbol==="XAUUSD"?"OANDA:XAUUSD candles are not configured or not yet available for "+esc(activeTf)+".<br><small>Add your OANDA API token to Supabase Edge Function secrets, then refresh. Twelve Data candles are deliberately not mixed into the gold chart.</small>":"No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
@@ -704,7 +705,7 @@ async function loadChart(){
   const maxAge=tfMaxAgeMs[activeTf]||120000;
   const candleFreshness=age>=0&&age<=maxAge?"FRESH":age>=0&&age<=maxAge*2?"AGING":"STALE";
   const freshness=candleFreshness;
-  $("chart-meta").textContent=tfLabels[activeTf]+" · "+activeChartProvider+(symbol==="XAUUSD"&&activeChartProvider!=="OANDA"?" reference only · OANDA feed pending":"")+" · "+rows.length+" candles · "+freshness;
+  $("chart-meta").textContent=tfLabels[activeTf]+" · "+activeChartProvider+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
   $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. Historical REST candles; live tick stream is separate.";
   restoreLiveStreamStatus();
@@ -792,7 +793,7 @@ function restoreLiveStreamStatus(){
  return true;
 }
 async function loadFeedStatus(){
-  const providerName=selectedSymbol()==="XAUUSD"||activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
+  const providerName=activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
   let candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
     .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf);
   candleQuery=providerName==="OANDA v20"?candleQuery.filter("raw_metadata->>provider_name","eq","OANDA"):candleQuery;
@@ -820,7 +821,7 @@ async function loadFeedStatus(){
   const ready=priceSourceTrusted;
   $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS PENDING":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
   $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
-  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"&&!source?.terms_verified?"OANDA DATA · TERMS NOT VERIFIED":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
+  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS NOT VERIFIED":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
   $("feed-detail").textContent=ready
     ?providerName+" · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; periodic REST snapshots, not necessarily tick-by-tick streaming."
     :providerReady
@@ -1277,7 +1278,7 @@ function calculatePosition(){
  const lots=Math.floor(rawLots/spec.step+1e-9)*spec.step,rounded=Number(lots.toFixed(6)),actual=rounded*distance*pipValue;
  $("calc-lots").textContent=rounded>=spec.min?fmt(rounded,3):"NO VALID LOT";
  $("calc-risk-actual").textContent="$"+fmt(actual,2);$("calc-pip-value").textContent="$"+fmt(pipValue,4);
- $("calc-lot-detail").textContent=rounded>=spec.min?"Illustrative estimate only · assumed risk "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" assumed units/contracts. No verified MT5 broker specification is configured; do not use this as a live order size.":"Illustrative size is below the assumed broker minimum of "+spec.min+" lot. Broker settings are not verified.";
+ $("calc-lot-detail").textContent=rounded>=spec.min?"Illustrative estimate only · assumed risk "+fmt(riskPct,2)+"% · "+fmt(rounded*spec.contract,2)+" assumed units/contracts. No broker is connected; do not use this as a live order size.":"Illustrative size is below the assumed minimum lot of "+spec.min+" lot. Broker settings are not verified.";
 }
 const calcProfileKey="zentrix_calc_profile_v1";
 try{

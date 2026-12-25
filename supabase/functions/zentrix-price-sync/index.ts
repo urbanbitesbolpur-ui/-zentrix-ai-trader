@@ -157,13 +157,6 @@ Deno.serve(async (req: Request) => {
     const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
     const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
     const useOanda = Boolean(oandaToken) && isFxOrMetal;
-    if (symbol === "XAUUSD" && !oandaToken) {
-      return reply({
-        ok: false, error: "OANDA_API_TOKEN_MISSING", code: "OANDA_NOT_CONFIGURED",
-        provider: "OANDA", required_secret: "OANDA_API_TOKEN",
-        note: "Gold is reserved for OANDA:XAUUSD. Twelve Data candles are intentionally not substituted because that would create a broker-feed mismatch.",
-      }, 503);
-    }
     const providerName = useOanda ? "OANDA v20" : "Twelve Data";
     let apiKey: string | null = null;
     let oandaAccountId: string | null = null;

@@ -19,7 +19,7 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
     const supplied = req.headers.get("x-zentrix-cron-token");
     const { data: cronAuth, error: cronError } = await admin.from("zentrix_cron_auth").select("secret").eq("id", 1).maybeSingle();
-    if (cronError || !cronAuth?.secret || supplied !== cronAuth.secret) return reply({ error: "Invalid internal scan credential" }, 403);
+    if (cronError || !cronAuth?.secret || !supplied || supplied !== cronAuth.secret) return reply({ error: "Invalid internal scan credential" }, 403);
     const { data: owner, error: ownerError } = await admin.from("zentrix_owner_access").select("user_id").limit(1).maybeSingle();
     if (ownerError || !owner) return reply({ error: "Private owner configuration is missing" }, 503);
 

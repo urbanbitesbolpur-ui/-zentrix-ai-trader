@@ -296,7 +296,16 @@ function pivots(bars: Bar[], left = 2, right = 2) {
   return { highs, lows };
 }
 
-function structure(bars: Bar[], timeframe: string) {
+type StructureResult = {
+  direction: string; priorTrend: string; rangeHigh: number; rangeLow: number; midpoint: number;
+  premiumDiscount: string; sweepLow: boolean; sweepHigh: boolean; bullishMss: boolean; bearishMss: boolean;
+  bullishBos: boolean; bearishBos: boolean; bullishFvg: boolean; bearishFvg: boolean;
+  orderBlock: { low: number; high: number } | null;
+  fvg: { low: number; high: number; direction: string; status: string } | null;
+  drawings: Array<Record<string, unknown>>; lastClose: number; lastObservedAt: number;
+};
+
+function structure(bars: Bar[], timeframe: string): StructureResult {
   const p = pivots(bars, timeframe === "1m" ? 3 : 2, timeframe === "1m" ? 3 : 2);
   const last = bars[bars.length - 1];
   const highIdx = p.highs.slice(-2), lowIdx = p.lows.slice(-2);
@@ -639,7 +648,7 @@ Deno.serve(async (req: Request) => {
         ohlc_candles: ohlcCandles,
         technical_indicators: technicalIndicators,
         timeframes: { "1m": s1, "5m": s5, "15m": s15, "30m": s30, "1h": sh1, "4h": sh4, "1d": sd1 },
-        timeframe_summary: Object.fromEntries([["1m",s1],["5m",s5],["15m",s15],["30m",s30],["1h",sh1],["4h",sh4],["1d",sd1]].map(([tf,s]) => [tf, { bias: s.direction === "buy" ? "bullish" : s.direction === "sell" ? "bearish" : s.priorTrend, last_close: s.lastClose, range_high: s.rangeHigh, equilibrium: s.midpoint, range_low: s.rangeLow, location: s.premiumDiscount, bullish_bos: s.bullishBos, bearish_bos: s.bearishBos, bullish_mss: s.bullishMss, bearish_mss: s.bearishMss, liquidity_sweep_low: s.sweepLow, liquidity_sweep_high: s.sweepHigh, fvg: s.fvg, order_block: s.orderBlock }])),
+        timeframe_summary: Object.fromEntries(([["1m",s1],["5m",s5],["15m",s15],["30m",s30],["1h",sh1],["4h",sh4],["1d",sd1]] as Array<[string, StructureResult]>).map(([tf,s]) => [tf, { bias: s.direction === "buy" ? "bullish" : s.direction === "sell" ? "bearish" : s.priorTrend, last_close: s.lastClose, range_high: s.rangeHigh, equilibrium: s.midpoint, range_low: s.rangeLow, location: s.premiumDiscount, bullish_bos: s.bullishBos, bearish_bos: s.bearishBos, bullish_mss: s.bullishMss, bearish_mss: s.bearishMss, liquidity_sweep_low: s.sweepLow, liquidity_sweep_high: s.sweepHigh, fvg: s.fvg, order_block: s.orderBlock }])),
         confirmations: {
           higher_timeframe_alignment: aligned,
           setup_15m_alignment: setupAligned,

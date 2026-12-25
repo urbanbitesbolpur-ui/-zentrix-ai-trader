@@ -22,8 +22,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check changed Edge Functions
+      - name: Type-check every deployed Edge Function
         run: |
-          deno check --no-lock supabase/functions/zentrix-ai/index.ts
-          deno check --no-lock supabase/functions/zentrix-biquote-test/index.ts
-          deno check --no-lock supabase/functions/zentrix-price-sync/index.ts
+          set -euo pipefail
+          for file in supabase/functions/*/index.ts; do
+            echo "Checking $file"
+            deno check --no-lock "$file"
+          done

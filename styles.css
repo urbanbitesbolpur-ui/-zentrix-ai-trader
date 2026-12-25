@@ -552,17 +552,16 @@ h1,h2,h3,.hero-copy h1,.workspace-head h1,.auth-card h2,.panel h2{
 .drawing-toolbar button:hover{border-color:#8abf66}
 .drawing-hint{font:8px 'DM Mono';color:#879581;margin-left:auto}
 #chart{position:relative;isolation:isolate}
-.candle-clock{position:absolute;z-index:26;right:76px;top:10px;display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:7px 9px;border:1px solid #587747;border-radius:8px;background:#071009ed;box-shadow:0 4px 18px #0008;pointer-events:none;min-width:108px}
-.candle-clock span{font:700 8px 'DM Mono';letter-spacing:.08em;color:#b8f58a}
-.candle-clock strong{font:700 17px 'DM Mono';line-height:1.15;color:#efffe7;font-variant-numeric:tabular-nums}
-.candle-clock small{font:7px 'DM Mono';letter-spacing:.12em;color:#92a88b}
-.candle-clock-line{position:absolute;z-index:24;top:0;bottom:0;left:calc(100% - 74px);width:1px;border-left:1px dashed #a8e879a8;pointer-events:none;display:none}
+.candle-clock{position:absolute;z-index:26;right:0;top:8px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 6px;border:1px solid #d5d9d5;border-radius:3px;background:#f5f7f5;box-shadow:0 2px 8px #0005;pointer-events:none;min-width:66px;color:#111}
+.candle-clock strong{font:700 12px 'DM Mono',monospace;line-height:1.15;color:#111;font-variant-numeric:tabular-nums}
+.candle-clock span{font:600 10px 'DM Mono',monospace;line-height:1.1;color:#303830;font-variant-numeric:tabular-nums}
+.candle-clock-line{position:absolute;z-index:24;top:0;left:0;width:0;height:1px;border-top:1px dashed #cbd7c4;pointer-events:none;display:none}
 .ai-cursor-status{min-height:17px;margin:0 0 4px;padding:0 3px;color:#c8ff9b;font:9px 'DM Mono',monospace;letter-spacing:.06em}
 .ai-cursor-status:empty{display:none}
 .chat-history-bar .danger{border-color:#653d3d;color:#ffb1a9;background:#241313}
 .chat-history-bar .danger:hover:not(:disabled){border-color:#d66d63;background:#351818}
 .chat-history-bar button:disabled{opacity:.35;cursor:not-allowed}
-@media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}.candle-clock{right:72px;top:8px;min-width:88px;padding:5px 7px}.candle-clock strong{font-size:14px}.candle-clock span{font-size:7px}}
+@media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}.candle-clock{right:0;top:8px;min-width:66px;padding:4px 6px}.candle-clock strong{font-size:12px}.candle-clock span{font-size:10px}}
 
 #chart[data-active-tool="pan"]{cursor:grab}
 #chart[data-active-tool="pan"]:active{cursor:grabbing}
