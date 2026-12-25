@@ -736,7 +736,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!analystResponse) {
-      const decisionLabel = decision === "WATCH" ? (direction === "buy" ? "BUY CANDIDATE" : "SELL CANDIDATE") : decision === "INSUFFICIENT_DATA" ? "ANALYSIS UNAVAILABLE" : "NO TRADE";
+      const decisionLabel = explicitIctSmcMethod
+        ? decision === "WATCH" ? (direction === "buy" ? "BUY CANDIDATE" : "SELL CANDIDATE") : decision === "INSUFFICIENT_DATA" ? "ANALYSIS UNAVAILABLE" : "NO TRADE"
+        : "ADAPTIVE MULTI-METHOD REVIEW";
       const frames = (detail as any).timeframes ?? {};
       const frameLine = (tf: string, s: any) => tf + ": " +
         (s.direction === "buy" ? "bullish structure" : s.direction === "sell" ? "bearish structure" : s.priorTrend === "bullish" ? "bullish prior swing trend" : s.priorTrend === "bearish" ? "bearish prior swing trend" : "mixed / neutral") +
@@ -747,6 +749,7 @@ Deno.serve(async (req: Request) => {
       const lines = [
         "DECISION — " + decisionLabel,
         "MARKET BIAS — " + (direction === "buy" ? "Bullish" : direction === "sell" ? "Bearish" : "Neutral / mixed") + " from the 1H directional timeframe, with 4H/1D context. Directional context is not an entry signal.",
+        "DATA QUALITY — " + dataQuality + ".",
         "MARKET STRUCTURE — The market read is reported independently from the entry filter. A missing entry trigger does not mean there is no trend or no useful structure.",
         "MULTI-TIMEFRAME READ"
       ];
@@ -757,11 +760,20 @@ Deno.serve(async (req: Request) => {
       lines.push("IMPORTANT LEVELS");
       if (five) lines.push("- 5m range high " + five.rangeHigh + "; equilibrium " + five.midpoint + "; range low " + five.rangeLow + ".");
       for (const d of liquidity) lines.push("- " + d.label + ": " + d.price + " (" + d.timeframe + " reference).");
-      lines.push("TRADE QUALIFICATION");
-      lines.push("- " + (decision === "WATCH" ? "A potential setup passed the current structural qualification. It is not an instruction to enter." : "No trade is approved. The market analysis above remains valid as context."));
-      lines.push("- " + (mandatory ? "The configured structural and data gates passed." : "The configured setup gates did not all pass; the absence of one trigger is not evidence that all timeframes have no direction."));
-      lines.push("NEXT ACTION");
-      lines.push("- " + (decision === "WATCH" ? "Check broker bid/ask, spread, contract specifications and risk before considering a manual trade." : "Wait for price to interact with a mapped level and show a confirmed reaction. Do not force an entry."));
+      if (explicitIctSmcMethod) {
+        lines.push("ICT/SMC TRADE QUALIFICATION");
+        lines.push("- " + (decision === "WATCH" ? "A potential ICT/SMC structural setup passed the configured filter. It is not an instruction to enter." : "The ICT/SMC filter did not qualify a trade. The market analysis above remains valid as context."));
+        lines.push("- " + (mandatory ? "The configured structural and data gates passed." : "The configured ICT/SMC setup gates did not all pass."));
+        lines.push("NEXT ACTION");
+        lines.push("- " + (decision === "WATCH" ? "Verify broker bid/ask, spread, contract specifications, news risk and position sizing before considering a manual trade." : "Wait for the requested structural conditions; do not force an entry."));
+      } else {
+        lines.push("METHOD REVIEW");
+        lines.push("- This is an evidence pack, not a universal BUY/SELL/NO-TRADE signal. The ICT/SMC structural filter is shown separately and is not a veto for other methods.");
+        lines.push("- Calculated modules: EMA, RSI and divergence, MACD, ADX, ATR, Bollinger Bands, Donchian breakout references and rolling Fibonacci levels.");
+        lines.push("- Volume-based methods and deterministic Elliott/harmonic/Wyckoff validation are unavailable with the current feed.");
+        lines.push("NEXT ACTION");
+        lines.push("- Select or let the AI choose a suitable method; require verified data and a fresh, clear economic calendar before any trade qualification.");
+      }
       analystResponse = lines.join("\n");
     }
 
@@ -771,7 +783,7 @@ Deno.serve(async (req: Request) => {
       timeframe_context: { directional_bias: ["1h"], higher_context: ["4h", "1d"], setup: ["15m"], entry: ["5m"], refinement: ["1m"], additional_context: ["30m"], inspected_at: new Date().toISOString() },
       strategy_name: "ADAPTIVE_MULTI_METHOD_EVIDENCE",
       grade, health_score: score,
-      confidence_note: decision === "WATCH" ? "ICT/SMC structural filter indicates a candidate only; execution gates are not yet satisfied." : !explicitIctSmcMethod ? "Adaptive multi-method evidence recorded. The ICT/SMC structural filter is not a universal veto for other requested methods." : "ICT/SMC structural filter did not qualify a candidate; required conditions are missing.",
+      confidence_note: !explicitIctSmcMethod ? "Adaptive multi-method evidence recorded. The ICT/SMC structural filter is retained as one evidence family, not a universal veto." : decision === "WATCH" ? "ICT/SMC structural filter indicates a candidate only; execution gates are not yet satisfied." : "ICT/SMC structural filter did not qualify a candidate; required conditions are missing.",
       data_quality: dataQuality,
       mandatory_conditions_passed: mandatory,
       decision,
@@ -785,7 +797,7 @@ Deno.serve(async (req: Request) => {
       if (checksError) throw new Error(checksError.message);
     }
 
-    if (decision === "WATCH" && (grade === "A+" || grade === "A")) {
+    if (explicitIctSmcMethod && decision === "WATCH" && (grade === "A+" || grade === "A")) {
       const alertSince = new Date(Date.now() - 15 * 60_000).toISOString();
       const { data: recentAlert, error: recentAlertError } = await admin.from("alerts")
         .select("id").eq("user_id", userId).eq("related_symbol", symbol).eq("alert_type", "setup")
