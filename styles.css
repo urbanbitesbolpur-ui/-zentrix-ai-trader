@@ -218,3 +218,16 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 
 /* Editable manual chart drawing toolbar */
 .drawing-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 2px 11px;border-bottom:1px solid #ffffff12;margin-bottom:8px}.drawing-toolbar .drawing-label{font:9px 'DM Mono';letter-spacing:.14em;color:#b8f58a;margin-right:3px}.drawing-toolbar button{background:#111b12;border:1px solid #30442b;color:#cbd8c5;border-radius:6px;padding:7px 9px;font:9px 'DM Mono';cursor:pointer;white-space:nowrap}.drawing-toolbar button.active{background:#23371d;border-color:#8abf66;color:#e2ffd1;box-shadow:0 0 0 1px #8abf6630}.drawing-toolbar button:hover{border-color:#8abf66}.drawing-hint{font:8px 'DM Mono';color:#879581;margin-left:auto}@media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}}
+
+
+/* Research UI additions — retain the original ZENTRIX spectral-green theme */
+.analyst-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.analyst-meta .pill{font-size:8px;letter-spacing:.05em}
+.quick-actions{display:flex;gap:6px;overflow-x:auto;padding:9px 0 10px;scrollbar-width:thin;flex-shrink:0}
+.quick-actions button{white-space:nowrap;background:#101b10;border:1px solid #30462b;color:#cfe5c4;border-radius:7px;padding:7px 10px;font:9px "DM Mono",monospace;cursor:pointer}
+.quick-actions button:hover,.quick-actions button:focus-visible{border-color:#9be56e;color:#e9ffdc;outline:none}
+.chat-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.chat-tools>span{font-size:9px;color:var(--muted)}
+.voice-button{font-size:9px!important;padding:7px 9px!important;white-space:nowrap}
+.voice-button.listening{background:#253a1c!important;border-color:#b8f58a!important;color:#d8ffbf!important;box-shadow:0 0 0 2px #b8f58a22}
+@media(max-width:600px){.analyst-meta{gap:4px}.analyst-meta .pill{font-size:7px;padding:5px 6px}.quick-actions{margin:0 -2px}.chat-actions{align-items:flex-end}.chat-tools{gap:5px}.chat-tools>span{display:none}.voice-button{padding:7px 8px!important}}
