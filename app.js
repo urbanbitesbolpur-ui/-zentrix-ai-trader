@@ -101,9 +101,15 @@ async function loadFeedStatus(){
   const {data,error}=await supabase.functions.invoke("zentrix-status",{method:"GET"});
   if(error){$("feed-detail").textContent="Provider status unavailable: "+error.message;return;}
   const providers=data?.providers||[];const price=providers.filter(p=>p.data_category==="price");
-  const ready=price.some(p=>p.provider==="Twelve Data"&&p.status==="connected");
-  if(!chartHasData){$("feed-pill").textContent=ready?"PROVIDER CONNECTED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":"warn");}
-  if(!ready)$("feed-detail").textContent="Twelve Data is not confirmed connected. No synthetic prices will be shown.";
+  const source=price.find(p=>p.provider==="Twelve Data");
+  const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
+  const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
+  const ready=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
+  if(!chartHasData){$("feed-pill").textContent=ready?"RECENT SYNC":source?.status==="connected"?"LAST SYNC AGED":"NOT CONFIGURED";$("feed-pill").className="pill "+(ready?"good":source?.status==="connected"?"warn":"bad");}
+  if(!ready){
+    const last=Number.isFinite(successAt)?new Date(successAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
+    $("feed-detail").textContent=source?.status==="connected"?"Provider record says connected, but its last successful sync was "+last+". Treat stored candles as historical until fresh timestamps arrive.":"Twelve Data is not confirmed connected. No synthetic prices will be shown.";
+  }
 }
 $("symbol").addEventListener("change",async()=>{chartHasData=false;await loadChart();await syncMarket(selectedSymbol(),"symbol-change",activeTf);});
 $("chart-refresh").addEventListener("click",()=>syncMarket(selectedSymbol(),"manual",activeTf));
@@ -214,12 +220,24 @@ async function getChartAccessAnswer(symbol){
     :"The provider is not currently confirming a healthy live feed.";
   return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
 }
+function isFeedProbePrompt(prompt){
+  return /\\b(?:test|check|probe)\\b/i.test(prompt) && /\\b(?:biquote|alternate feed|alternative feed|other feed)\\b/i.test(prompt);
+}
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
-  const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const marketMode=!chartAccessQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
-  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking verified market data for this analysis.":"");
+  const symbol=selectedSymbol();const chartAccessQuestion=isLiveChartQuestion(prompt);const feedProbeQuestion=isFeedProbePrompt(prompt);const marketMode=!chartAccessQuestion&&!feedProbeQuestion&&isMarketAnalysisPrompt(prompt);addMessage("user","YOU",prompt);
+  const wait=addMessage("assistant","ZENTRIX",marketMode?"I’m checking verified market data for this analysis.":feedProbeQuestion?"I’m checking the separate BiQuote feed.":"");
   try{
     if(chartAccessQuestion){wait.querySelector("p").textContent=await getChartAccessAnswer(symbol);return;}
+    if(feedProbeQuestion){
+      const {data,error}=await supabase.functions.invoke("zentrix-biquote-test",{body:{}});
+      if(error||data?.error){wait.querySelector("p").textContent="BiQuote diagnostic could not complete: "+(data?.detail||data?.error||error?.message||"Unknown error");return;}
+      const q=data.quote||{}, h=data.health||{}, c=data.candles||{};
+      const stamp=q.timestamp?new Date(q.timestamp).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not supplied";
+      const price=q.mid!==null&&q.mid!==undefined?String(q.mid):"unavailable";
+      wait.querySelector("p").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE":"NO FRESH QUOTE CONFIRMED")+"\\nHealth: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\\n\\nThis is a read-only diagnostic. BiQuote is indicative and may differ from OANDA:XAUUSD. It is not connected to trade analysis and is not approved for trading decisions. Compare it with TradingView while the market is open.";
+      return;
+    }
     if(marketMode){
       const sync=await syncMarket(symbol,"analysis");
       if(!sync){wait.querySelector("p").textContent="I can’t verify fresh market data right now, so I won’t give you a trade from stale prices. Please try again shortly.";return;}
