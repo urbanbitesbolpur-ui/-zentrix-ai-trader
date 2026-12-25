@@ -215,3 +215,6 @@ body{background:radial-gradient(ellipse at 50% 0%,#1b351b 0,transparent 42%),#05
 .analysis-stage.is-working::before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#b8f58a;box-shadow:0 0 10px #b8f588;animation:zentrixThinking 1s infinite}
 @keyframes zentrixThinking{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 @media(prefers-reduced-motion:reduce){.chat-message.is-loading .message-body::after,.analysis-stage.is-working::before{animation:none}}
+
+/* Editable manual chart drawing toolbar */
+.drawing-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 2px 11px;border-bottom:1px solid #ffffff12;margin-bottom:8px}.drawing-toolbar .drawing-label{font:9px 'DM Mono';letter-spacing:.14em;color:#b8f58a;margin-right:3px}.drawing-toolbar button{background:#111b12;border:1px solid #30442b;color:#cbd8c5;border-radius:6px;padding:7px 9px;font:9px 'DM Mono';cursor:pointer;white-space:nowrap}.drawing-toolbar button.active{background:#23371d;border-color:#8abf66;color:#e2ffd1;box-shadow:0 0 0 1px #8abf6630}.drawing-toolbar button:hover{border-color:#8abf66}.drawing-hint{font:8px 'DM Mono';color:#879581;margin-left:auto}@media(max-width:600px){.drawing-toolbar{gap:5px}.drawing-toolbar button{padding:7px 8px;font-size:8px}.drawing-hint{width:100%;margin-left:0}}
