@@ -294,7 +294,15 @@ export function buildCompactAIContext(snapshot, extras = {}) {
     return { available: false, reason: "No market data snapshot loaded." };
   }
   const tfFrame = extras.activeAnalysis?.timeframes?.[snapshot.timeframe] ?? null;
-  const recentCandles = snapshot.closedCandles.slice(-20).map((b) => [b.time, b.open, b.high, b.low, b.close]);
+  const recentWindow = snapshot.closedCandles.slice(-20);
+  const recentCandles = recentWindow.map((b) => [b.time, b.open, b.high, b.low, b.close]);
+  const recentVolume = recentWindow
+    .filter((b) => Number.isFinite(b.volume) && b.volume >= 0)
+    .map((b) => [b.time, b.volume]);
+  const volumeMetrics = tfFrame?.indicators?.volume_based_metrics ?? {
+    available: false,
+    reason: "No active timeframe volume metrics are attached to this compact context.",
+  };
   const consistency = extras.serverAnalysis ? assertDataConsistency(snapshot, extras.serverAnalysis) : null;
 
   return {
@@ -331,8 +339,13 @@ export function buildCompactAIContext(snapshot, extras = {}) {
     consistency_check: consistency,
     cursor: extras.cursor || null,
     recent_closed_candles_ohlc: recentCandles,
+    recent_closed_candles_volume: recentVolume,
+    volume_context: volumeMetrics,
     structure_summary: tfFrame && tfFrame.status === "ok" ? {
       direction: tfFrame.direction,
+      trend_fallback: tfFrame.trendFallback ?? null,
+      volume_based_metrics: tfFrame.indicators?.volume_based_metrics ?? null,
+      bands: tfFrame.indicators?.bands ?? null,
       condition: tfFrame.marketCondition?.label ?? null,
       range_high: tfFrame.rangeHigh,
       range_low: tfFrame.rangeLow,
