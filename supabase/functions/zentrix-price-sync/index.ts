@@ -360,7 +360,7 @@ Deno.serve(async (req: Request) => {
               close_price: group[group.length - 1].close_price,
               last_price: group[group.length - 1].close_price,
               is_delayed: false, quality_status: "valid",
-              raw_metadata: { provider_name: useOanda ? "OANDA" : "Twelve Data", provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol, derived_from: providerName + " 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
+              raw_metadata: { provider_name: useFastForex ? "fastFOREX" : useOanda ? "OANDA" : "Twelve Data", provider_symbol: useFastForex ? "XAUUSD" : useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol, price_component: useFastForex ? "bid" : undefined, derived_from: providerName + " 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
             }];
           });
         };
