@@ -18,6 +18,7 @@ export const STRATEGY_CONFIG = Object.freeze({
     lookbackBars: 20,
     minimumDirectionalEfficiency: 0.55,
     minimumNetMoveAtr: 1.5,
+    minimumSwingProgressionAtr: 0.25,
   }),
   indicators: Object.freeze({
     bollingerPeriod: 20,
