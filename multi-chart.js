@@ -78,7 +78,7 @@ export function createMultiChartManager({
     barTimes: [],
     snapshot: null,
     loadGeneration: 0,
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     freshness: "WAITING",
     analysis: null,
     liveCandle: null,
@@ -395,7 +395,7 @@ export function createMultiChartManager({
           panel.statusEl.className = "mc-badge bad";
           panel.statusEl.title = binRes.error || "Binance Public Vision unavailable";
           panel.emptyEl.style.display = "grid";
-          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No Twelve Data BTC/USD substitution.`;
+          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No FastForex crypto spot substitution.`;
           renderPanelOverlays(panel);
           if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
           return;
@@ -444,15 +444,15 @@ export function createMultiChartManager({
       if (error) throw error;
       const stored = data || [];
       const hasOanda = stored.some((r) => r.raw_metadata?.provider_name === "OANDA");
-      panel.provider = hasOanda ? "OANDA" : "Twelve Data";
-      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "Twelve Data") === panel.provider);
+      panel.provider = hasOanda ? "OANDA" : "fastFOREX";
+      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "fastFOREX") === panel.provider);
       const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
       const snapshot = buildMarketDataSnapshot({
         symbol: reqSymbol,
         timeframe: reqTf,
         provider: panel.provider,
-        providerSymbol: route?.providerSymbols?.[panel.provider === "OANDA" ? "oanda" : "twelvedata"] || reqSymbol,
+        providerSymbol: route?.providerSymbols?.[panel.provider === "OANDA" ? "oanda" : "fastforex"] || reqSymbol,
         quoteBasis: route?.quoteBasis || null,
         closedCandles: valid,
         formingCandle: null,
@@ -486,7 +486,7 @@ export function createMultiChartManager({
       panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
 
       const freshState = snapshot.sourceStatus.toUpperCase();
-      const shortProv = panel.provider === "OANDA" ? "OANDA" : "TWELVE DATA";
+      const shortProv = panel.provider === "OANDA" ? "OANDA" : "FASTFOREX";
       panel.freshness = `${shortProv} ${freshState}`;
       panel.statusEl.textContent = `${shortProv} · ${freshState}`;
       panel.statusEl.title = `${panel.provider} · ${snapshot.providerSymbol}${snapshot.quoteBasis ? " · " + snapshot.quoteBasis : ""}${snapshot.lastClosedCandle ? " · last closed " + new Date(snapshot.lastClosedCandle.time * 1000).toISOString() : ""}`;
@@ -627,7 +627,7 @@ export function createMultiChartManager({
       p.lastPrice = p.snapshot.latestPrice;
       p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      const provTag = p.provider === "Binance" ? "BINANCE" : p.provider === "OANDA" ? "OANDA" : "TWELVE DATA";
+      const provTag = p.provider === "Binance" ? "BINANCE" : p.provider === "OANDA" ? "OANDA" : "FASTFOREX";
       p.statusEl.textContent = `LIVE · ${provTag}`;
       p.statusEl.title = `${p.provider} · ${p.snapshot?.providerSymbol || p.symbol}${p.snapshot?.quoteBasis ? " · " + p.snapshot.quoteBasis : ""}`;
       p.statusEl.className = "mc-badge good";
