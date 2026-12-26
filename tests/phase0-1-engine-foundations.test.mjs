@@ -80,6 +80,6 @@ test("a range with an isolated wick sweep does not get directional bias from the
   const bars = rangeBars(60);
   bars[58].high += 2.5;
   const result = analyzeTimeframe(bars, "1m", { skipFreshness: true });
-  assert.equal(result.direction, "none");
+  assert.equal(result.direction, "none", JSON.stringify({ direction: result.direction, priorTrend: result.priorTrend, marketCondition: result.marketCondition, bullishBos: result.bullishBos, bearishBos: result.bearishBos, bullishMss: result.bullishMss, bearishMss: result.bearishMss, sweepLow: result.sweepLow, sweepHigh: result.sweepHigh }));
   assert.equal(result.trendFallback.direction, "none");
 });
