@@ -517,9 +517,8 @@ Deno.serve(async (req: Request) => {
     ]);
     if (oandaPriceSource.error || fastForexPriceSource.error) throw new Error(oandaPriceSource.error?.message ?? fastForexPriceSource.error?.message);
     const oandaReady = oandaPriceSource.data?.status === "connected" && Boolean(oandaPriceSource.data?.last_success_at);
-    const fastForexReady = fastForexPriceSource.data?.status === "connected" && Boolean(fastForexPriceSource.data?.last_success_at);
     const useOandaSource = oandaReady;
-    const sourceRecord = useOandaSource ? oandaPriceSource.data : fastForexReady ? fastForexPriceSource.data : fastForexPriceSource.data;
+    const sourceRecord = useOandaSource ? oandaPriceSource.data : fastForexPriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
       .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
