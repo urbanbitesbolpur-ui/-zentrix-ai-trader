@@ -233,21 +233,47 @@ Deno.serve(async (req: Request) => {
           const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
           const baseMs = baseTimeframe === "1m" ? 60_000 : baseTimeframe === "1h" ? 3_600_000 : 86_400_000;
           const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
-          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
-          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, {
-            headers: { "X-API-Key": fastForexToken, Accept: "application/json" },
-            signal: AbortSignal.timeout(12000),
-          });
-          const payload = await res.json();
-          if (!res.ok || !Array.isArray(payload.results)) {
-            throw new Error("fastFOREX XAUUSD " + f.timeframe + " error (" + res.status + "): " + String(payload.message ?? payload.error ?? "No OHLC results").slice(0, 180));
+          // The API caps each response at 100 bars. Page backwards when a derived
+          // timeframe needs more constituents; stop if the provider returns no progress.
+          const targetBaseRows = baseTimeframe === "1m"
+            ? (f.timeframe === "1m" ? 100 : f.timeframe === "5m" ? 250 : f.timeframe === "15m" ? 450 : 900)
+            : baseTimeframe === "1h" ? 100 : 100;
+          const pageCount = Math.min(9, Math.ceil(targetBaseRows / 100));
+          const rawCandles: any[] = [];
+          let pageEnd: string | null = null;
+          let previousOldest = Infinity;
+          for (let page = 0; page < pageCount; page++) {
+            const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
+            if (pageEnd) q.set("end", pageEnd);
+            const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, {
+              headers: { "X-API-Key": fastForexToken, Accept: "application/json" },
+              signal: AbortSignal.timeout(12000),
+            });
+            const payload = await res.json();
+            if (!res.ok || !Array.isArray(payload.results)) {
+              throw new Error("fastFOREX XAUUSD " + f.timeframe + " error (" + res.status + "): " + String(payload.message ?? payload.error ?? "No OHLC results").slice(0, 180));
+            }
+            if (!payload.results.length) break;
+            rawCandles.push(...payload.results);
+            const times = payload.results.map((row: any) => typeof row.dtm === "number"
+              ? (row.dtm > 1e12 ? row.dtm : row.dtm * 1000) : Date.parse(String(row.dtm ?? "")))
+              .filter((value: number) => Number.isFinite(value));
+            const oldest = times.length ? Math.min(...times) : NaN;
+            if (!Number.isFinite(oldest) || oldest >= previousOldest || payload.results.length < 100) break;
+            previousOldest = oldest;
+            pageEnd = new Date(oldest - 1).toISOString();
+            if (rawCandles.length >= targetBaseRows) break;
           }
-          const baseRows = payload.results.map((candle: any) => {
-            const openTime = typeof candle.dtm === "number" ? (candle.dtm > 1e12 ? candle.dtm : candle.dtm * 1000) : Date.parse(String(candle.dtm ?? ""));
-            const o = Number(candle.open ?? candle.o), h = Number(candle.high ?? candle.h), l = Number(candle.low ?? candle.l), c = Number(candle.close ?? candle.c);
+          const uniqueCandles = new Map<number, any>();
+          for (const candle of rawCandles) {
+            const stamp = typeof candle.dtm === "number" ? (candle.dtm > 1e12 ? candle.dtm : candle.dtm * 1000) : Date.parse(String(candle.dtm ?? ""));
+            if (Number.isFinite(stamp)) uniqueCandles.set(stamp, candle);
+          }
+          const baseRows = [...uniqueCandles.entries()].map(([openTime, candle]) => {
+            const o = Number(candle.open ?? candle.o), h = Number(candle.high ?? candle.h), l = Number(candle.low ?? candle.l), close = Number(candle.close ?? candle.c);
             const closeTime = openTime + baseMs;
-            const valid = [openTime, closeTime, o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h) && closeTime <= Date.now();
-            return valid ? { openTime, closeTime, o, h, l, c, timezone: "UTC · fastFOREX BID OHLC" } : null;
+            const valid = [openTime, closeTime, o, h, l, close].every(Number.isFinite) && h >= Math.max(o, close, l) && l <= Math.min(o, close, h) && closeTime <= Date.now();
+            return valid ? { openTime, closeTime, o, h, l, c: close, timezone: "UTC · fastFOREX BID OHLC" } : null;
           }).filter((row: any) => row !== null).sort((a: any, b: any) => a.openTime - b.openTime);
           if (baseTimeframe === f.timeframe) {
             normalized = baseRows;
