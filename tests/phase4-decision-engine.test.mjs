@@ -1,0 +1,8 @@
+import test from "node:test";import assert from "node:assert/strict";import {evaluateDecision} from "../decision-engine.js";
+const h=(score,trigger=true,opposing=[])=>({score,status:score>=60&&trigger?"candidate_for_decision_review":"watch_context_only",triggerReady:trigger,opposingTimeframes:opposing,missingData:[],evidenceGroups:[{group:"test",points:score,evidence:["evidence"]}]});
+const frames={"1h":{status:"ok",isStale:false,direction:"buy"},"4h":{status:"ok",isStale:false,direction:"buy"},"15m":{status:"ok",isStale:false,direction:"buy",indicators:{volatility:{atr14:1}},currentPrice:100}};
+test("clear evidence plus trigger can produce long opportunity",()=>{const r=evaluateDecision({opportunityAssessment:{hypotheses:{long:h(75),short:h(10)}},frames});assert.equal(r.state,"LONG_OPPORTUNITY");assert.equal(r.tradeAllowed,false);assert.equal(r.probability,null);});
+test("close opposing hypotheses force wait",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(70),short:h(66)}},frames}).state,"WAIT_FOR_CONFIRMATION"));
+test("no trigger prevents opportunity classification",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(70,false),short:h(5)}},frames}).state,"WAIT_FOR_CONFIRMATION"));
+test("stale-only data returns insufficient market data",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(0)}},frames:{"1h":{status:"ok",isStale:true}}}).state,"INSUFFICIENT_MARKET_DATA"));
+test("opposing primary structure blocks long opportunity",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(5)}},frames:{...frames,"1h":{status:"ok",isStale:false,direction:"sell"}}}).state,"WAIT_FOR_CONFIRMATION"));

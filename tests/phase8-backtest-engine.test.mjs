@@ -1,0 +1,7 @@
+import test from "node:test";import assert from "node:assert/strict";import {runChronologicalBacktest} from "../backtest-engine.js";
+const bars=[{time:1,high:101,low:99,close:100},{time:2,high:106,low:99,close:104},{time:3,high:108,low:99,close:107}],signal=[{time:1,direction:"long",entry:100,stopLoss:98,target:105}];
+test("chronological runner closes target and reports metrics",()=>{const r=runChronologicalBacktest({candles:bars,signals:signal});assert.equal(r.trades.length,1);assert.equal(r.trades[0].outcome,"target");assert.equal(r.metrics.tradeCount,1);});
+test("stop wins when stop and target collide in same candle",()=>{const r=runChronologicalBacktest({candles:[bars[0],{time:2,high:106,low:97,close:102}],signals:signal});assert.equal(r.trades[0].outcome,"stop");});
+test("duplicate timestamps invalidate chronology",()=>assert.equal(runChronologicalBacktest({candles:[bars[0],bars[0]]}).status,"invalid_chronology"));
+test("empty history yields insufficient data",()=>assert.equal(runChronologicalBacktest({candles:[]}).status,"insufficient_data"));
+test("fees and slippage reduce net returns",()=>{const a=runChronologicalBacktest({candles:bars,signals:signal}),b=runChronologicalBacktest({candles:bars,signals:signal,feeBps:10,slippageBps:5});assert.ok(b.trades[0].netReturnPct<a.trades[0].netReturnPct);});

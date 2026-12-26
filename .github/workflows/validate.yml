@@ -16,7 +16,7 @@ jobs:
       - name: Validate frontend JavaScript syntax
         run: |
           set -euo pipefail
-          for file in app.js analysis-engine.js knowledge-modules.js opportunity-engine.js drawing-engine.js setup-tracker.js multi-chart.js market-data-contract.js chart-actions.js provider-router.js; do
+          for file in app.js analysis-engine.js knowledge-modules.js opportunity-engine.js decision-engine.js trade-constructor.js backtest-engine.js drawing-engine.js setup-tracker.js multi-chart.js market-data-contract.js chart-actions.js provider-router.js; do
             echo "Checking $file"
             node --input-type=module --check < "$file"
           done
