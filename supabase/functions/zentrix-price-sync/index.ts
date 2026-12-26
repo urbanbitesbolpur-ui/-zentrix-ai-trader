@@ -250,15 +250,54 @@ Deno.serve(async (req: Request) => {
             if (![openTime, closeTime, o, h, l, c].every(Number.isFinite) || h < Math.max(o, c, l) || l > Math.min(o, c, h)) return null;
             return { openTime, closeTime, o, h, l, c, volume: Number(candle.volume) || 0, timezone: "UTC · OANDA daily alignment 17:00 America/New_York" };
           }).filter((row: any) => row && row.closeTime <= Date.now());
+        } else if (useFastForex) {
+          // fastFOREX Metals OHLC is BID-based; native intervals are 1m, 1h and 1d.
+          // Other chart intervals are aggregated only from complete consecutive source candles.
+          const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
+          const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
+          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO", api_key: fastForexKey });
+          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, { signal: AbortSignal.timeout(15000) });
+          const payload = await res.json();
+          if (!res.ok || !Array.isArray(payload.results)) {
+            throw new Error("fastFOREX " + f.timeframe + " request failed (" + res.status + "): " + String(payload?.error ?? payload?.message ?? "invalid response").slice(0, 200));
+          }
+          const baseMs = baseTimeframe === "1m" ? 60000 : baseTimeframe === "1h" ? 3600000 : 86400000;
+          const baseRows = payload.results.map((v: any) => {
+            const openTime = Date.parse(String(v.dtm ?? ""));
+            const closeTime = openTime + baseMs;
+            const o = Number(v.o), h = Number(v.h), l = Number(v.l), c = Number(v.c);
+            const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) &&
+              h >= Math.max(o, c, l) && l <= Math.min(o, c, h) && closeTime <= Date.now();
+            return { ok, openTime, closeTime, o, h, l, c, timezone: "UTC · fastFOREX" };
+          }).filter((row: any) => row.ok);
+          if (baseTimeframe === f.timeframe) normalized = baseRows;
+          else {
+            const groups = new Map<number, any[]>();
+            for (const row of baseRows) {
+              const bucket = Math.floor(row.openTime / f.ms) * f.ms;
+              if (bucket + f.ms > Date.now()) continue;
+              const group = groups.get(bucket) ?? [];
+              group.push(row); groups.set(bucket, group);
+            }
+            normalized = [...groups.entries()].flatMap(([bucket, group]) => {
+              group.sort((a, b) => a.openTime - b.openTime);
+              const expected = f.ms / baseMs;
+              if (group.length !== expected) return [];
+              for (let i = 1; i < group.length; i++) if (group[i].openTime - group[i - 1].openTime !== baseMs) return [];
+              return [{ openTime: bucket, closeTime: bucket + f.ms, o: group[0].o,
+                h: Math.max(...group.map(x => x.h)), l: Math.min(...group.map(x => x.l)),
+                c: group[group.length - 1].c, timezone: "UTC · fastFOREX aggregated complete BID candles" }];
+            });
+          }
         } else {
           const q = new URLSearchParams({
             symbol: providerSymbol, interval: f.interval, outputsize: String(f.size + 1), timezone: "UTC", apikey: String(apiKey),
           });
           await reserveCredit(admin, creditDeadline);
-          const res = await fetch(`https://api.twelvedata.com/time_series?${q}`, { signal: AbortSignal.timeout(12000) });
+          const res = await fetch("https://api.twelvedata.com/time_series?" + q, { signal: AbortSignal.timeout(12000) });
           const payload = await res.json();
           if (!res.ok || payload.status === "error" || !Array.isArray(payload.values)) {
-            throw new Error(`Provider error (${f.timeframe}): ${String(payload.message ?? res.status).slice(0, 200)}`);
+            throw new Error("Provider error (" + f.timeframe + "): " + String(payload.message ?? res.status).slice(0, 200));
           }
           const now = Date.now();
           const exchangeTimezone = String(payload.meta?.exchange_timezone ?? payload.meta?.timezone ?? "");
@@ -282,11 +321,11 @@ Deno.serve(async (req: Request) => {
           tick_volume: row.volume ?? null,
           is_delayed: false, quality_status: "valid",
           raw_metadata: {
-            provider_name: useOanda ? "OANDA" : "Twelve Data",
-            provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
+            provider_name: useFastForex ? "fastFOREX" : useOanda ? "OANDA" : "Twelve Data",
+            provider_symbol: useFastForex ? "XAUUSD" : useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
             provider_timezone: row.timezone || "UTC",
             candle_open: new Date(row.openTime).toISOString(), closed_candle: true,
-            ...(useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : {}),
+            ...(useFastForex ? { price_component: "bid", candle_interval_source: "fastFOREX Metals OHLC" } : useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : {}),
           },
         }));
         const { error } = await admin.from("market_data")
@@ -343,7 +382,7 @@ Deno.serve(async (req: Request) => {
     }
 
     await admin.from("data_sources").update({
-      status: "connected", access_mode: useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
+      status: "connected", access_mode: useFastForex ? "api" : useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
     return reply({ ok: true, provider: useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
