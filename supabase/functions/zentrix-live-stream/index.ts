@@ -11,8 +11,7 @@ const SYMBOLS: Record<string, string> = {
   GBPCAD: "GBP/CAD", GBPAUD: "GBP/AUD", GBPNZD: "GBP/NZD", AUDJPY: "AUD/JPY",
   AUDCAD: "AUD/CAD", AUDCHF: "AUD/CHF", AUDNZD: "AUD/NZD", NZDJPY: "NZD/JPY",
   NZDCAD: "NZD/CAD", NZDCHF: "NZD/CHF", CADJPY: "CAD/JPY", CADCHF: "CAD/CHF",
-  CHFJPY: "CHF/JPY", BTCUSD: "BTC/USD", ETHUSD: "ETH/USD",
-  QQQ: "QQQ", SPY: "SPY", DIA: "DIA"
+  CHFJPY: "CHF/JPY"
 };
 
 function json(data: unknown, status = 200) {
@@ -52,12 +51,11 @@ Deno.serve(async (req: Request) => {
     .select("user_id").eq("user_id", userData.user.id).maybeSingle();
   if (ownerError || !owner) return json({ error: "Private workspace access denied" }, 403);
 
-  const { data: apiKey, error: keyError } = await admin.rpc("get_twelve_data_key");
-  if (keyError || !apiKey) return json({ error: "Live market feed is not configured" }, 503);
+  const apiKey = String(Deno.env.get("FASTFOREX_API_KEY") ?? "").trim();
+  if (!apiKey) return json({ error: "fastFOREX live feed is not configured. Add FASTFOREX_API_KEY to Edge Function Secrets." }, 503);
 
   const { socket, response } = Deno.upgradeWebSocket(req, jwtProtocol ? { protocol: jwtProtocol } : {});
   let upstream: WebSocket | null = null;
-  let heartbeat: ReturnType<typeof setInterval> | null = null;
   let rotation: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
@@ -67,58 +65,71 @@ Deno.serve(async (req: Request) => {
   const closeAll = (code = 1000, reason = "closed") => {
     if (closed) return;
     closed = true;
-    if (heartbeat !== null) clearInterval(heartbeat);
     if (rotation !== null) clearTimeout(rotation);
     try { if (upstream && upstream.readyState < WebSocket.CLOSING) upstream.close(code, reason); } catch (_) {}
     try { if (socket.readyState < WebSocket.CLOSING) socket.close(code, reason); } catch (_) {}
   };
 
   socket.onopen = () => {
-    send({ type: "stream_connecting", provider: "Twelve Data", symbol, provider_symbol: providerSymbol });
+    send({ type: "stream_connecting", provider: "fastFOREX", symbol, provider_symbol: symbol });
     try {
-      upstream = new WebSocket("wss://ws.twelvedata.com/v1/quotes/price?apikey=" + encodeURIComponent(String(apiKey)));
+      upstream = new WebSocket("wss://fastforex.wsdx.io");
       upstream.onopen = () => {
-        if (closed || !upstream) return;
-        upstream.send(JSON.stringify({ action: "subscribe", params: { symbols: providerSymbol } }));
-        heartbeat = setInterval(() => {
-          if (upstream?.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ action: "heartbeat" }));
-        }, 10_000);
-        send({ type: "stream_connected", provider: "Twelve Data", symbol, provider_symbol: providerSymbol, server_time: new Date().toISOString() });
+        if (closed) return;
+        // The provider sends an initial "connect" message before authentication.
       };
       upstream.onmessage = (event) => {
         if (closed) return;
         try {
           const payload = JSON.parse(String(event.data));
-          if (payload.event === "price") {
+          if (payload.op === "connect") {
+            if (upstream?.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ op: "auth", key: apiKey }));
+          } else if (payload.op === "auth") {
+            if (payload.status !== 200) {
+              send({ type: "stream_error", permanent: true, message: "fastFOREX authentication failed (HTTP " + String(payload.status) + "). Check FASTFOREX_API_KEY." });
+              closeAll(1008, "provider authentication failed");
+              return;
+            }
+            const stream = symbol.startsWith("XAU") || symbol.startsWith("XAG") ? "metals1s" : "fx1s";
+            upstream?.send(JSON.stringify({ op: "subscribe", stream, pairs: [symbol] }));
+          } else if (payload.op === "subscribe") {
+            if (payload.status !== 200) {
+              send({ type: "stream_error", permanent: true, message: "fastFOREX rejected this subscription (HTTP " + String(payload.status) + "). Check plan access and symbol coverage." });
+              closeAll(1008, "provider subscription rejected");
+              return;
+            }
+            send({ type: "stream_connected", provider: "fastFOREX", symbol, provider_symbol: symbol, server_time: new Date().toISOString() });
+          } else if (payload.op === "price") {
+            const bid = Number(payload.bid);
+            const ask = Number(payload.ask);
+            const timestamp = Number(payload.tsp ?? Date.now());
+            if (![bid, ask, timestamp].every(Number.isFinite) || bid <= 0 || ask < bid) return;
             send({
               type: "tick",
-              provider: "Twelve Data",
+              provider: "fastFOREX",
               symbol,
-              provider_symbol: payload.symbol || providerSymbol,
-              timestamp: Number(payload.timestamp),
-              price: Number(payload.price),
-              bid: payload.bid == null ? null : Number(payload.bid),
-              ask: payload.ask == null ? null : Number(payload.ask),
+              provider_symbol: payload.sym || symbol,
+              timestamp,
+              price: bid,
+              bid,
+              ask,
               received_at: new Date().toISOString()
             });
-          } else if (payload.event === "subscribe-status") {
-            send({ type: "subscription_status", payload });
-            if (Array.isArray(payload.fails) && payload.fails.length) send({ type: "stream_error", permanent: true, message: "Provider rejected the symbol subscription. Check Twelve Data WebSocket plan and symbol access.", details: payload.fails });
-          } else if (payload.status === "error" || payload.event === "error") {
-            send({ type: "stream_error", permanent: true, message: String(payload.message || payload.code || "Provider stream error").slice(0, 300) });
+          } else if (Number(payload.status) >= 400) {
+            send({ type: "stream_error", permanent: true, message: String(payload.msg || "fastFOREX stream error").slice(0, 300) });
           }
         } catch (_) {
           send({ type: "stream_error", message: "Unrecognised market-data message received." });
         }
       };
-      upstream.onerror = () => send({ type: "stream_error", permanent: false, message: "Twelve Data live stream connection failed; reconnecting." });
+      upstream.onerror = () => send({ type: "stream_error", permanent: false, message: "fastFOREX live stream connection failed; reconnecting." });
       upstream.onclose = () => {
         if (!closed) {
-          send({ type: "stream_disconnected", provider: "Twelve Data", server_time: new Date().toISOString() });
+          send({ type: "stream_disconnected", provider: "fastFOREX", server_time: new Date().toISOString() });
           closeAll(1012, "provider stream closed");
         }
       };
-      // Rotate before the Free-plan Edge Function wall-clock limit. Client reconnects
+      // Rotate before the Edge Function wall-clock limit. The client reconnects
       // with its current session token and resumes from the next provider tick.
       rotation = setTimeout(() => {
         send({ type: "stream_restarting", reason: "scheduled_connection_rotation" });

@@ -6,13 +6,13 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 - Supabase email/password authentication and owner-restricted workspace access.
 - Multi-timeframe market analysis, technical indicators, market-structure evidence and chart annotations.
 - OpenRouter-powered natural-language conversation and analysis explanations.
-- Twelve Data price feed integration, including a live tick stream for supported symbols.
+- fastFOREX price feed integration, including a live tick stream for supported symbols.
 - Economic-calendar ingestion and data-quality / freshness checks.
 - Manual chart drawing tools, saved conversations and an illustrative risk calculator.
 - Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
 
 ## Live data status (checked 26 December 2026)
-- Twelve Data is marked connected in Supabase; display rights and exact symbol coverage remain subject to the user's provider plan.
+- fastFOREX is marked connected in Supabase; display rights and exact symbol coverage remain subject to the user's provider plan.
 - The economic calendar provider is marked connected, but its terms-verification flag is still false. Calendar freshness alone must not be treated as proof of licensing or complete coverage.
 - The latest inspected Supabase snapshot (26 December 2026) contains 12,777 stored candle records and 632 news-event rows. Coverage is partial; counts change as synchronization runs. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
 - OANDA v20 and MT5 broker feeds are not configured. They are not required for the current analysis-only product scope.
@@ -49,7 +49,7 @@ node --test tests/*.test.mjs
 Note: All `supabase/functions/*/index.ts` Edge Functions are additionally type-checked by Deno in `.github/workflows/validate.yml`.
 
 ## Recovery & setup notes
-- No database migrations or new secrets are required for the v2 frontend modules; existing Supabase auth, RLS policies, and `OPENROUTER_API_KEY` / Twelve Data / OANDA secrets remain unchanged.
+- No database migrations or new secrets are required for the v2 frontend modules; existing Supabase auth, RLS policies, and `OPENROUTER_API_KEY` / fastFOREX / OANDA secrets remain unchanged.
 - Redeploy `supabase/functions/zentrix-analyze` from this branch to apply the updated cursor-aware conversation prompts and OANDA connection readiness check on the server side.
 - Authenticated live-workspace interaction against real Supabase market data should be verified after signing in with the owner account.
 

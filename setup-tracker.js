@@ -13,6 +13,9 @@ export const SETUP_STATUSES = [
   "active",
   "invalidated",
   "target_reached",
+  "target_1_reached",
+  "target_2_reached",
+  "target_3_reached",
   "stop_loss_reached",
   "expired",
   "completed",
@@ -25,6 +28,9 @@ export const SETUP_STATUS_META = {
   active: { label: "Active", tone: "good" },
   invalidated: { label: "Invalidated", tone: "bad" },
   target_reached: { label: "Target Reached", tone: "good" },
+  target_1_reached: { label: "TP1 Reached", tone: "good" },
+  target_2_reached: { label: "TP2 Reached", tone: "good" },
+  target_3_reached: { label: "TP3 Reached", tone: "good" },
   stop_loss_reached: { label: "Stop Reached", tone: "bad" },
   expired: { label: "Expired", tone: "muted" },
   completed: { label: "Completed", tone: "muted" },
@@ -33,6 +39,7 @@ export const SETUP_STATUS_META = {
 const TERMINAL_STATUSES = new Set([
   "invalidated",
   "target_reached",
+  "target_3_reached",
   "stop_loss_reached",
   "expired",
   "completed",
@@ -64,6 +71,13 @@ export function createSetupRecord({
   score = null,
   dataQuality = null,
   snapshot = null,
+  provider = null,
+  providerSymbol = null,
+  quoteBasis = null,
+  strategy = null,
+  regime = null,
+  costs = null,
+  opportunityScores = null,
   nowIso = new Date().toISOString(),
   expiryMs = DEFAULT_EXPIRY_MS,
 }) {
@@ -122,6 +136,16 @@ export function createSetupRecord({
     data_quality: dataQuality,
     summary: String(summary || "").slice(0, 800),
     analysis_snapshot: snapshot || null,
+    provider: provider || snapshot?.provider || null,
+    provider_symbol: providerSymbol || snapshot?.providerSymbol || null,
+    quote_basis: quoteBasis || snapshot?.quoteBasis || null,
+    snapshot_id: snapshot?.snapshotId || null,
+    strategy: strategy || null,
+    regime: regime || null,
+    costs: costs || null,
+    opportunity_scores: opportunityScores || null,
+    reached_targets: [],
+    realized_r: null,
   };
 }
 
@@ -136,7 +160,7 @@ export function evaluateSetupAgainstCandle(setup, candle, options = {}) {
   const nowIso = new Date(nowMs).toISOString();
 
   // Check expiry first
-  if (setup.expires_at && nowMs > Date.parse(setup.expires_at) && !["active", "target_reached"].includes(setup.status)) {
+  if (setup.expires_at && nowMs > Date.parse(setup.expires_at) && !["active", "target_reached", "target_1_reached", "target_2_reached"].includes(setup.status)) {
     return {
       changed: true,
       setup: transitionSetup(setup, "expired", "Setup expired before trigger was confirmed.", nowIso, "paused_stale_feed"),
@@ -175,23 +199,21 @@ export function evaluateSetupAgainstCandle(setup, candle, options = {}) {
   const eHigh = setup.entry_high ?? setup.entry_mid;
 
   // 1. Active setup: check Stop Loss / Target hits strictly (SL checked conservatively first if both touched in same bar)
-  if (setup.status === "active") {
+  if (["active", "target_1_reached", "target_2_reached"].includes(setup.status)) {
+    // Stop wins when a candle touches both the stop and the next target.
     if (Number.isFinite(sl) && (isLong ? low <= sl : high >= sl)) {
-      return {
-        changed: true,
-        setup: transitionSetup(setup, "stop_loss_reached", `Market candle breached stop loss (${sl}).`, nowIso, "live_monitored"),
-      };
+      return { changed: true, setup: transitionSetup(setup, "stop_loss_reached", `Market candle breached stop loss (${sl}).`, nowIso, "live_monitored") };
     }
-    if (Number.isFinite(tp1) && (isLong ? high >= tp1 : low <= tp1)) {
-      return {
-        changed: true,
-        setup: transitionSetup(setup, "target_reached", `Market candle reached primary target TP1 (${tp1}).`, nowIso, "live_monitored"),
-      };
+    const reached = Array.isArray(setup.reached_targets) ? setup.reached_targets : [];
+    const nextIndex = reached.length;
+    const nextTarget = setup.targets?.[nextIndex];
+    if (nextTarget && Number.isFinite(Number(nextTarget.price)) && (isLong ? high >= Number(nextTarget.price) : low <= Number(nextTarget.price))) {
+      const nextStatus = setup.targets.length === 1 ? "target_reached" : nextIndex >= 2 ? "target_3_reached" : nextIndex === 1 ? "target_2_reached" : "target_1_reached";
+      const updated = transitionSetup({ ...setup, reached_targets: [...reached, nextTarget.label || `TP${nextIndex + 1}`] }, nextStatus,
+        `Market candle reached ${nextTarget.label || `TP${nextIndex + 1}`} (${nextTarget.price}).`, nowIso, "live_monitored");
+      return { changed: true, setup: nextIndex >= setup.targets.length - 1 && setup.targets.length > 1 ? transitionSetup(updated, "completed", "All configured targets reached.", nowIso, "live_monitored") : updated };
     }
-    return {
-      changed: setup.monitoring_state !== "live_monitored",
-      setup: { ...setup, monitoring_state: "live_monitored" },
-    };
+    return { changed: setup.monitoring_state !== "live_monitored", setup: { ...setup, monitoring_state: "live_monitored" } };
   }
 
   // 2. Pending setups (potential / awaiting_confirmation / confirmed)
@@ -265,4 +287,12 @@ export function setupToChartDrawing(setup) {
     status: setup.status,
     evidence: `${setup.symbol} ${setup.timeframe} ${setup.status.replace(/_/g, " ")}: ${setup.summary || ""}`,
   };
+}
+
+
+export function summarizeClosedSetupPerformance(setups = []) {
+  const closed = setups.filter(s => ["completed", "stop_loss_reached", "target_reached", "target_3_reached"].includes(s.status) && Number.isFinite(Number(s.realized_r)));
+  if (!closed.length) return { sampleSize: 0, winRate: null, expectancyR: null, outcomes: "no_closed_outcomes" };
+  const values = closed.map(s => Number(s.realized_r));
+  return { sampleSize: values.length, winRate: values.filter(v => v > 0).length / values.length, expectancyR: values.reduce((a,b)=>a+b,0) / values.length, outcomes: "closed_outcomes_only", limitation: "Descriptive sample statistics only; no significance or future-performance claim." };
 }

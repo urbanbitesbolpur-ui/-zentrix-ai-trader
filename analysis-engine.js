@@ -1,3 +1,10 @@
+import { STRATEGY_CONFIG } from "./strategy-config.js";
+import { buildKnowledgeContext } from "./knowledge-modules.js";
+import { buildOpportunityAssessment } from "./opportunity-engine.js";
+import { evaluateDecision } from "./decision-engine.js";
+import { constructStructuralTradePlan } from "./trade-constructor.js";
+import { buildTradePlanDrawings } from "./drawing-engine.js";
+
 /**
  * ZENTRIX AI Trading — Deterministic Market Analysis Engine (Client & Test Runtime)
  *
@@ -71,15 +78,18 @@ export function normalizeBars(input) {
   if (!Array.isArray(input)) return [];
   const parsed = [];
   for (const row of input) {
-    let time, open, high, low, close;
+    let time, open, high, low, close, volume = null;
     if (Array.isArray(row)) {
-      [time, open, high, low, close] = row.map(Number);
+      [time, open, high, low, close] = row.slice(0, 5).map(Number);
+      volume = row.length > 5 && row[5] != null ? Number(row[5]) : null;
     } else if (row && typeof row === "object") {
       time = Number(row.time);
       open = Number(row.open ?? row.open_price);
       high = Number(row.high ?? row.high_price);
       low = Number(row.low ?? row.low_price);
       close = Number(row.close ?? row.close_price);
+      const rawVolume = row.volume ?? row.quote_volume ?? row.base_volume;
+      volume = rawVolume == null ? null : Number(rawVolume);
     } else {
       continue;
     }
@@ -87,7 +97,7 @@ export function normalizeBars(input) {
     if (time > 1e12) time = Math.floor(time / 1000);
     if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) continue;
-    parsed.push({ time, open, high, low, close });
+    parsed.push({ time, open, high, low, close, ...(Number.isFinite(volume) && volume >= 0 ? { volume } : {}) });
   }
   parsed.sort((a, b) => a.time - b.time);
   const deduped = [];
@@ -160,6 +170,55 @@ export function atrSeries(bars, period = 14) {
   return out;
 }
 
+/**
+ * Exchange-reported candle volume only; this is not bid/ask delta, DOM, or CVD.
+ */
+export function computeVolumeMetrics(bars, period = STRATEGY_CONFIG.indicators.volumeAveragePeriod) {
+  const window = bars.slice(-period);
+  if (window.length < period || !window.every((b) => Number.isFinite(b.volume) && b.volume >= 0)) {
+    return { available: false, source: null, volumeSma: null, relativeVolume: null,
+      reason: `At least ${period} consecutive candles with reported volume are required; this feed may be OHLC-only.` };
+  }
+  const volumes = window.map((b) => b.volume);
+  const volumeSma = volumes.reduce((sum, value) => sum + value, 0) / period;
+  const latestVolume = volumes.at(-1);
+  let obvWindow = 0;
+  for (let i = 1; i < window.length; i++) {
+    if (window[i].close > window[i - 1].close) obvWindow += window[i].volume;
+    else if (window[i].close < window[i - 1].close) obvWindow -= window[i].volume;
+  }
+  return {
+    available: true,
+    source: "exchange_reported_candle_volume",
+    latestVolume: roundPrice(latestVolume, 4),
+    volumeSma: roundPrice(volumeSma, 4),
+    relativeVolume: volumeSma > 0 ? roundPrice(latestVolume / volumeSma, 3) : null,
+    obvWindow: roundPrice(obvWindow, 4),
+    limitations: "Candle volume is not order-flow delta, DOM liquidity, or verified institutional activity.",
+  };
+}
+
+export function computePriceBands(bars) {
+  const { bollingerPeriod, bollingerStandardDeviations, donchianPeriod } = STRATEGY_CONFIG.indicators;
+  const out = { bollinger20: null, donchian20: null };
+  if (bars.length >= bollingerPeriod) {
+    const window = bars.slice(-bollingerPeriod);
+    const mean = window.reduce((sum, b) => sum + b.close, 0) / bollingerPeriod;
+    const variance = window.reduce((sum, b) => sum + (b.close - mean) ** 2, 0) / bollingerPeriod;
+    const deviation = Math.sqrt(variance);
+    const width = bollingerStandardDeviations * deviation;
+    out.bollinger20 = { period: bollingerPeriod, standardDeviations: bollingerStandardDeviations,
+      middle: roundPrice(mean, 6), upper: roundPrice(mean + width, 6), lower: roundPrice(mean - width, 6) };
+  }
+  if (bars.length >= donchianPeriod) {
+    const window = bars.slice(-donchianPeriod);
+    out.donchian20 = { period: donchianPeriod,
+      high: roundPrice(Math.max(...window.map((b) => b.high)), 6),
+      low: roundPrice(Math.min(...window.map((b) => b.low)), 6) };
+  }
+  return out;
+}
+
 export function computeIndicators(bars) {
   if (!bars.length) return { status: "insufficient_data" };
   const closes = bars.map((b) => b.close);
@@ -168,6 +227,8 @@ export function computeIndicators(bars) {
   const ema200 = emaSeries(closes, 200);
   const rsi14Series = rsiSeries(closes, 14);
   const atr14Series = atrSeries(bars, 14);
+  const volumeMetrics = computeVolumeMetrics(bars);
+  const priceBands = computePriceBands(bars);
 
   const lastE20 = ema20.at(-1) ?? null;
   const lastE50 = ema50.at(-1) ?? null;
@@ -310,10 +371,8 @@ export function computeIndicators(bars) {
       plus_di14: roundPrice(plusDi14, 2),
       minus_di14: roundPrice(minusDi14, 2),
     },
-    volume_based_metrics: {
-      available: false,
-      reason: "OHLC-only feed; VWAP, OBV, volume profile, and CVD are intentionally excluded.",
-    },
+    volume_based_metrics: volumeMetrics,
+    bands: priceBands,
     _series: { atr14: atr14Series, ema20, ema50 },
   };
 }
@@ -325,7 +384,7 @@ export function computeIndicators(bars) {
 export function detectSwingPivots(bars, left = 2, right = 2) {
   const highs = [];
   const lows = [];
-  if (bars.length < left + right + 1) return { highs, lows, sequence: [] };
+  if (bars.length < left + right + 1) return { highs, lows, sequence: [], confirmationBars: right };
   for (let i = left; i < bars.length - right; i++) {
     const b = bars[i];
     let isHigh = true;
@@ -361,7 +420,7 @@ export function detectSwingPivots(bars, left = 2, right = 2) {
   const labeledHighs = labelSeries(highs, true);
   const labeledLows = labelSeries(lows, false);
   const sequence = [...labeledHighs, ...labeledLows].sort((a, b) => a.index - b.index || (a.kind === "high" ? -1 : 1));
-  return { highs: labeledHighs, lows: labeledLows, sequence, eqTolerance: eqTol };
+  return { highs: labeledHighs, lows: labeledLows, sequence, eqTolerance: eqTol, confirmationBars: right };
 }
 
 /**
@@ -384,21 +443,30 @@ export function detectStructureEvents(bars, pivots, atrValue) {
   const sweptHighIdx = new Set();
   const sweptLowIdx = new Set();
 
+  // A pivot is knowable only after its right-side confirmation bars have closed.
+  const confirmationBars = Number.isInteger(pivots.confirmationBars) ? pivots.confirmationBars : 2;
   // Walk through bars in chronological order
   for (let i = 0; i < bars.length; i++) {
     const bar = bars[i];
     // Find latest confirmed swing high/low formed strictly before bar i
-    const availH = allHighs.filter((h) => h.index < i - 1 && !brokenHighIdx.has(h.index));
-    const availL = allLows.filter((l) => l.index < i - 1 && !brokenLowIdx.has(l.index));
+    const confirmedThrough = i - confirmationBars;
+    const availH = allHighs.filter((h) => h.index <= confirmedThrough && !brokenHighIdx.has(h.index));
+    const availL = allLows.filter((l) => l.index <= confirmedThrough && !brokenLowIdx.has(l.index));
     const lastH = availH.at(-1);
     const lastL = availL.at(-1);
 
     // Update rolling prior swing trend before evaluating breaks
-    const twoH = allHighs.filter((h) => h.index < i).slice(-2);
-    const twoL = allLows.filter((l) => l.index < i).slice(-2);
+    const twoH = allHighs.filter((h) => h.index <= confirmedThrough).slice(-2);
+    const twoL = allLows.filter((l) => l.index <= confirmedThrough).slice(-2);
     if (twoH.length === 2 && twoL.length === 2) {
-      if (twoH[1].price > twoH[0].price && twoL[1].price > twoL[0].price) trendState = "bullish";
-      else if (twoH[1].price < twoH[0].price && twoL[1].price < twoL[0].price) trendState = "bearish";
+      const progressionFloor = Math.max(
+        (Number.isFinite(atrValue) ? atrValue : 0) * STRATEGY_CONFIG.trendFallback.minimumSwingProgressionAtr,
+        (pivots.eqTolerance ?? 0) * 0.5
+      );
+      const highDelta = twoH[1].price - twoH[0].price;
+      const lowDelta = twoL[1].price - twoL[0].price;
+      if (highDelta > progressionFloor && lowDelta > progressionFloor) trendState = "bullish";
+      else if (highDelta < -progressionFloor && lowDelta < -progressionFloor) trendState = "bearish";
     }
 
     if (lastH) {
@@ -944,6 +1012,35 @@ export function computeRiskReward(direction, entry, stopLoss, target) {
 // Full Single-Timeframe Deterministic Analysis
 // ---------------------------------------------------------------------------
 
+/**
+ * Conservative fallback for clean directional impulses with no confirmed
+ * two-sided swing sequence. A wick sweep alone never creates directional bias.
+ */
+export function inferDirectionalImpulse(bars, indicators, config = STRATEGY_CONFIG.trendFallback) {
+  const lookback = Math.min(config.lookbackBars, bars.length - 1);
+  if (lookback < 10) return { direction: "none", efficiency: null, netMoveAtr: null, reason: "insufficient_history" };
+  const window = bars.slice(-(lookback + 1));
+  const netMove = window.at(-1).close - window[0].close;
+  const pathLength = window.slice(1).reduce((sum, bar, i) => sum + Math.abs(bar.close - window[i].close), 0);
+  const efficiency = pathLength > 0 ? Math.abs(netMove) / pathLength : 0;
+  const atr = indicators?.volatility?.atr14;
+  const netMoveAtr = Number.isFinite(atr) && atr > 0 ? Math.abs(netMove) / atr : null;
+  const ema = indicators?.ema;
+  const emaAligned = netMove > 0
+    ? ema?.trend === "bullish" || (ema?.ema20 != null && window.at(-1).close > ema.ema20 && ema.ema20_slope === "rising")
+    : netMove < 0
+      ? ema?.trend === "bearish" || (ema?.ema20 != null && window.at(-1).close < ema.ema20 && ema.ema20_slope === "falling")
+      : false;
+  const accepted = efficiency >= config.minimumDirectionalEfficiency
+    && netMoveAtr != null && netMoveAtr >= config.minimumNetMoveAtr && emaAligned;
+  return {
+    direction: accepted ? (netMove > 0 ? "bullish" : "bearish") : "none",
+    efficiency: roundPrice(efficiency, 3),
+    netMoveAtr: roundPrice(netMoveAtr, 2),
+    reason: accepted ? "directional_efficiency_and_atr_confirmed" : "impulse_thresholds_not_met",
+  };
+}
+
 export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const bars = normalizeBars(rawBars);
   const step = TIMEFRAME_SECONDS[timeframe] ?? 60;
@@ -965,7 +1062,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   const indicators = computeIndicators(bars);
   const atrValue = indicators.volatility?.atr14 ?? null;
-  const pivotSpan = timeframe === "1m" ? 3 : 2;
+  const pivotSpan = STRATEGY_CONFIG.structure.pivotConfirmationBars[timeframe] ?? 2;
   const pivots = detectSwingPivots(bars, pivotSpan, pivotSpan);
   const structureInfo = detectStructureEvents(bars, pivots, atrValue);
   const liquidityPools = detectLiquidityPools(bars, pivots, pivots.eqTolerance);
@@ -976,8 +1073,10 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const srZones = detectSupportResistance(bars, pivots, atrValue);
   const trendlines = detectTrendlines(pivots);
   const breakoutRetest = detectBreakoutRetest(bars, srZones);
+  const impulse = inferDirectionalImpulse(bars, indicators);
+  const resolvedTrendState = structureInfo.trendState !== "unknown" ? structureInfo.trendState : impulse.direction;
   const marketCondition = classifyMarketCondition(
-    structureInfo.trendState,
+    resolvedTrendState,
     indicators.volatility?.adx14 ?? null,
     indicators.volatility?.atr_ratio ?? null,
     dealingRange,
@@ -998,14 +1097,12 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const sweepLow = recentSweeps.some((s) => s.direction === "buy");
   const sweepHigh = recentSweeps.some((s) => s.direction === "sell");
 
-  // Directional read grounded in confirmed structure & sweeps
+  // Wick sweeps are contextual evidence, not standalone directional triggers.
   let direction = "none";
   if (bullishMss || bullishBos) direction = "buy";
   else if (bearishMss || bearishBos) direction = "sell";
-  else if (sweepLow && !sweepHigh) direction = "buy";
-  else if (sweepHigh && !sweepLow) direction = "sell";
-  else if (structureInfo.trendState === "bullish") direction = "buy";
-  else if (structureInfo.trendState === "bearish") direction = "sell";
+  else if (!["range_bound", "consolidating"].includes(marketCondition.condition) && resolvedTrendState === "bullish") direction = "buy";
+  else if (!["range_bound", "consolidating"].includes(marketCondition.condition) && resolvedTrendState === "bearish") direction = "sell";
 
   const inducement = detectInducement(bars, pivots, direction);
 
@@ -1189,6 +1286,11 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   // Strip private _series before returning plain JSON-safe object
   const { _series, ...cleanIndicators } = indicators;
+  const knowledge = buildKnowledgeContext({
+    bars, timeframe, pivots, indicators,
+    supportResistance: srZones, fvgs: fvgs.active,
+    orderBlocks: orderBlocks.active, sweeps: structureInfo.sweeps,
+  });
 
   return {
     timeframe,
@@ -1198,7 +1300,10 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     isStale,
     ageSeconds: Math.round(ageMs / 1000),
     direction,
-    priorTrend: structureInfo.trendState,
+    priorTrend: resolvedTrendState,
+    trendFallback: impulse,
+    strategyConfigVersion: STRATEGY_CONFIG.version,
+    strategyConfigValidationStatus: STRATEGY_CONFIG.validationStatus,
     marketCondition,
     moveType,
     lastClose: roundPrice(last.close, 6),
@@ -1228,6 +1333,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     supportResistance: srZones,
     trendlines,
     candlestickPatterns: patterns,
+    knowledge,
     breakoutRetest,
     indicators: cleanIndicators,
     drawings,
@@ -1418,14 +1524,11 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       ? roundPrice(Math.min(entryLow, pickTf.rangeLow ?? entryLow) - atr * 0.35, 6)
       : roundPrice(Math.max(entryHigh, pickTf.rangeHigh ?? entryHigh) + atr * 0.35, 6);
     const riskDist = Math.abs(entryMid - stopLoss);
-    const tp1 = bias === "buy"
-      ? roundPrice(Math.max(entryMid + riskDist * 1.8, bullTarget ?? entryMid + riskDist * 2), 6)
-      : roundPrice(Math.min(entryMid - riskDist * 1.8, bearTarget ?? entryMid - riskDist * 2), 6);
-    const tp2 = bias === "buy"
-      ? roundPrice(entryMid + riskDist * 3.0, 6)
-      : roundPrice(entryMid - riskDist * 3.0, 6);
-    const rr1 = computeRiskReward(bias, entryMid, stopLoss, tp1);
-    const rr2 = computeRiskReward(bias, entryMid, stopLoss, tp2);
+    // Use only observed opposing liquidity / range levels as targets.
+    const targetIsLiquidity = bias === "buy" ? Boolean(nearestBsl) : Boolean(nearestSsl);
+    const structuralTarget = bias === "buy" ? bullTarget : bearTarget;
+    const tp1 = Number.isFinite(Number(structuralTarget)) ? roundPrice(Number(structuralTarget), 6) : null;
+    const rr1 = tp1 ? computeRiskReward(bias, entryMid, stopLoss, tp1) : null;
 
     if (rr1 && rr1 >= 1.5 && riskDist > 0) {
       const confirmed = !htfConflict && !ltfConflict && hasBreak && (hasSweep || pdAligned) && dataQuality === "verified";
@@ -1439,8 +1542,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
           ? `Below ${activeOb ? "bullish OB" : "range low"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`
           : `Above ${activeOb ? "bearish OB" : "range high"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`,
         targets: [
-          { label: "TP1", price: tp1, rr: rr1, reason: `Primary opposing ${bias === "buy" ? "BSL/high" : "SSL/low"} liquidity objective.` },
-          { label: "TP2", price: tp2, rr: rr2, reason: "Extended 1:3 R:R expansion objective." },
+          { label: "TP1", price: tp1, rr: rr1, reason: targetIsLiquidity ? "Nearest active opposing-side liquidity pool." : "Observed range boundary; not a guaranteed fill." },
         ],
         riskReward: rr1,
         confirmationConditions: [
@@ -1455,6 +1557,14 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       };
     }
   }
+
+  const tradePlan = setupCandidate ? constructStructuralTradePlan({
+    direction: setupCandidate.direction, entry: setupCandidate.entryZone.mid, structuralInvalidation: setupCandidate.stopLoss,
+    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: targetIsLiquidity ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
+    minimumNetRR: 1.5,
+    maximumRiskPct: Number.isFinite(Number(options.maximumRiskPct)) ? Number(options.maximumRiskPct) : Number.POSITIVE_INFINITY,
+  }) : { valid: false, status: "no_setup_candidate", reason: "No setup candidate passed the analysis gate." };
+  if (setupCandidate && !tradePlan.valid) setupCandidate = null;
 
   // Evidence tier & honest confidence
   const confirmedReady = Boolean(setupCandidate && !htfConflict && hasBreak && score >= 70 && dataQuality === "verified");
@@ -1498,26 +1608,8 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       evidence: bearishScenario.condition,
     });
   }
-  if (setupCandidate) {
-    scenarioDrawings.push({
-      id: `${pickTf.timeframe}-trade-plan`,
-      layer: "setup",
-      type: "rr_box",
-      timeframe: pickTf.timeframe,
-      direction: setupCandidate.direction === "long" ? "buy" : "sell",
-      startTime: pickTf.lastTime,
-      endTime: pickTf.lastTime + step * 14,
-      entry: setupCandidate.entryZone.mid,
-      entryLow: setupCandidate.entryZone.low,
-      entryHigh: setupCandidate.entryZone.high,
-      stopLoss: setupCandidate.stopLoss,
-      takeProfit: setupCandidate.targets[0].price,
-      tp2: setupCandidate.targets[1]?.price ?? null,
-      rr: setupCandidate.riskReward,
-      label: `${setupCandidate.direction.toUpperCase()} 1:${setupCandidate.riskReward}`,
-      status: setupCandidate.status,
-      evidence: `Entry ${formatPrice(setupCandidate.entryZone.low)}–${formatPrice(setupCandidate.entryZone.high)}, SL ${formatPrice(setupCandidate.stopLoss)}, TP1 ${formatPrice(setupCandidate.targets[0].price)}.`,
-    });
+  if (tradePlan.valid) {
+    scenarioDrawings.push(...buildTradePlanDrawings(tradePlan, { startTime: pickTf.lastTime, endTime: pickTf.lastTime + step * 14, idPrefix: `${pickTf.timeframe}-trade-plan` }));
   }
 
   const whatWouldChange = [
@@ -1583,7 +1675,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       `- Entry zone: ${formatPrice(setupCandidate.entryZone.low)}–${formatPrice(setupCandidate.entryZone.high)}`,
       `- Stop Loss: ${formatPrice(setupCandidate.stopLoss)} — ${setupCandidate.stopLossReason}`,
       `- Take Profit 1: ${formatPrice(setupCandidate.targets[0].price)} (R:R 1:${setupCandidate.targets[0].rr})`,
-      `- Take Profit 2: ${formatPrice(setupCandidate.targets[1].price)} (R:R 1:${setupCandidate.targets[1].rr})`,
+      ...(setupCandidate.targets[1] ? [`- Take Profit 2: ${formatPrice(setupCandidate.targets[1].price)} (R:R 1:${setupCandidate.targets[1].rr})`] : []),
       `- Confirmation required: ${setupCandidate.confirmationConditions.join(" ")}`,
       `- Invalidation: ${setupCandidate.invalidationConditions.join(" ")}`
     );
@@ -1593,6 +1685,9 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
 
   narrativeLines.push("", "WHAT WOULD CHANGE THIS ANALYSIS");
   for (const w of whatWouldChange) narrativeLines.push(`- ${w}`);
+
+  const opportunityAssessment = buildOpportunityAssessment(analyzedFrames, pickTf.timeframe);
+  const decisionAssessment = evaluateDecision({ opportunityAssessment, frames: analyzedFrames, activeTimeframe: pickTf.timeframe, setupCandidate });
 
   return {
     symbol,
@@ -1606,6 +1701,8 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     direction: bias,
     market_bias: bias === "buy" ? "bullish" : bias === "sell" ? "bearish" : "neutral",
     market_condition: pickTf.marketCondition,
+    opportunity_assessment: opportunityAssessment,
+    decision_assessment: decisionAssessment,
     data_quality: dataQuality,
     missing_timeframes: missingFrames,
     stale_timeframes: staleFrames,
@@ -1616,6 +1713,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     bullish_scenario: bullishScenario,
     bearish_scenario: bearishScenario,
     setup_candidate: setupCandidate,
+    trade_plan: tradePlan,
     what_would_change: whatWouldChange,
     confirmations: {
       higher_timeframe_alignment: !htfConflict && macroFrame?.direction === bias && bias !== "none",

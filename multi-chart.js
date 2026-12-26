@@ -12,10 +12,11 @@
 
 import {
   TIMEFRAME_SECONDS,
-  TIMEFRAME_MAX_AGE_MS,
   analyzeTimeframe,
   formatPrice,
 } from "./analysis-engine.js";
+import { validateClosedCandles, buildMarketDataSnapshot } from "./market-data-contract.js";
+import { resolveProviderRoute, fetchBinanceCandles } from "./provider-router.js";
 import { renderOverlays, DEFAULT_ENABLED_LAYERS } from "./drawing-engine.js";
 
 const DEFAULT_PANEL_TFS = ["15m", "1h", "4h", "1d"];
@@ -40,18 +41,6 @@ function kolkataShort(time) {
     minute: "2-digit",
     hour12: false,
   }).format(new Date(ms));
-}
-
-function candleOpenSec(row, tf) {
-  const raw = row?.raw_metadata?.candle_open;
-  const parsed = raw ? Date.parse(raw) : NaN;
-  const obs = Date.parse(row?.observed_at);
-  const ms = Number.isFinite(parsed)
-    ? parsed
-    : Number.isFinite(obs)
-      ? obs - (TIMEFRAME_SECONDS[tf] ?? 60) * 1000
-      : NaN;
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : NaN;
 }
 
 export function createMultiChartManager({
@@ -87,7 +76,9 @@ export function createMultiChartManager({
     series: null,
     bars: [],
     barTimes: [],
-    provider: "Twelve Data",
+    snapshot: null,
+    loadGeneration: 0,
+    provider: "fastFOREX",
     freshness: "WAITING",
     analysis: null,
     liveCandle: null,
@@ -266,10 +257,16 @@ export function createMultiChartManager({
       if (!syncCrosshair || syncingTime || panel.index !== activeIndex) return;
       const range = chart.timeScale().getVisibleRange();
       if (!range) return;
+      const srcSpan = Number(range.to) - Number(range.from);
+      if (!Number.isFinite(srcSpan) || srcSpan <= 0) return;
       syncingTime = true;
       for (const sib of panels) {
         if (sib.index === panel.index || !sib.chart || !sib.barTimes.length) continue;
         try {
+          const sibStep = TIMEFRAME_SECONDS[sib.timeframe] ?? 60;
+          const visibleBarsOnSib = srcSpan / sibStep;
+          // Do not crush a higher-timeframe sibling down to <6 candles when panning a fast chart
+          if (visibleBarsOnSib < 6) continue;
           if (range.from < sib.barTimes.at(-1) && range.to > sib.barTimes[0]) {
             sib.chart.timeScale().setVisibleRange({
               from: Math.max(sib.barTimes[0], range.from),
@@ -368,52 +365,106 @@ export function createMultiChartManager({
 
   async function loadPanel(panel) {
     if (!active || destroyed) return;
+    const reqGen = ++panel.loadGeneration;
+    const reqSymbol = panel.symbol;
+    const reqTf = panel.timeframe;
     initPanelChart(panel);
     if (!panel.series) return;
     panel.emptyEl.style.display = "grid";
-    panel.emptyEl.textContent = `Loading ${panel.symbol} ${panel.timeframe}…`;
+    panel.emptyEl.textContent = `Loading ${reqSymbol} ${reqTf}…`;
     panel.statusEl.textContent = "SYNC";
     panel.statusEl.className = "mc-badge muted";
 
     try {
+      const route = resolveProviderRoute(reqSymbol);
+      if (route?.browserDirectRest && route.primaryProvider === "Binance") {
+        const binRes = await fetchBinanceCandles(reqSymbol, reqTf, 250);
+        if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
+        if (!binRes.ok) {
+          panel.provider = "Binance";
+          panel.snapshot = null;
+          panel.bars = [];
+          panel.barTimes = [];
+          panel.series.setData([]);
+          panel.analysis = null;
+          panel.lastPrice = null;
+          panel.lastTime = null;
+          panel.freshness = "BINANCE ERR";
+          panel.priceEl.textContent = "—";
+          panel.statusEl.textContent = "BINANCE ERR";
+          panel.statusEl.className = "mc-badge bad";
+          panel.statusEl.title = binRes.error || "Binance Public Vision unavailable";
+          panel.emptyEl.style.display = "grid";
+          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No FastForex crypto spot substitution.`;
+          renderPanelOverlays(panel);
+          if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
+          return;
+        }
+        panel.provider = "Binance";
+        const snapshot = buildMarketDataSnapshot({
+          symbol: reqSymbol,
+          timeframe: reqTf,
+          provider: "Binance",
+          providerSymbol: binRes.providerSymbol,
+          quoteBasis: binRes.quoteBasis,
+          closedCandles: binRes.closedCandles,
+          formingCandle: binRes.formingCandle,
+          liveTick: null,
+          rejectedCount: binRes.rejected,
+        });
+        panel.snapshot = snapshot;
+        panel.bars = snapshot.closedCandles;
+        panel.barTimes = snapshot.chartCandles.map((b) => b.time);
+        panel.liveCandle = snapshot.formingCandle;
+        panel.series.setData(snapshot.chartCandles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+        panel.chart.timeScale().fitContent();
+        panel.emptyEl.style.display = "none";
+        panel.lastPrice = snapshot.latestPrice;
+        panel.lastTime = snapshot.latestCandleTime;
+        panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
+        panel.freshness = "BINANCE " + snapshot.sourceStatus.toUpperCase();
+        panel.statusEl.textContent = "BINANCE";
+        panel.statusEl.title = `${binRes.providerSymbol} · ${binRes.quoteBasis}`;
+        panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : "warn");
+        panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
+        renderPanelOverlays(panel);
+        if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
+        return;
+      }
       const { data, error } = await supabase
         .from("market_data")
         .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
-        .eq("instrument_symbol", panel.symbol)
-        .eq("timeframe", panel.timeframe)
+        .eq("instrument_symbol", reqSymbol)
+        .eq("timeframe", reqTf)
         .order("observed_at", { ascending: false })
         .limit(350);
 
+      // Ignore stale response if panel changed symbol/timeframe mid-flight
+      if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
       if (error) throw error;
       const stored = data || [];
-      const hasOanda = stored.some((r) => r.raw_metadata?.provider_name === "OANDA");
-      panel.provider = hasOanda ? "OANDA" : "Twelve Data";
-      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "Twelve Data") === panel.provider);
-      const seen = new Set();
-      const valid = filtered
-        .filter((r) => {
-          const t = candleOpenSec(r, panel.timeframe);
-          const o = Number(r.open_price), h = Number(r.high_price), l = Number(r.low_price), c = Number(r.close_price);
-          const ok = Number.isFinite(t) && [o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h);
-          const trusted = r.quality_status === "valid" && !r.is_delayed && r.raw_metadata?.closed_candle === true;
-          if (!ok || !trusted || seen.has(t)) return false;
-          seen.add(t);
-          return true;
-        })
-        .sort((a, b) => candleOpenSec(a, panel.timeframe) - candleOpenSec(b, panel.timeframe))
-        .map((r) => ({
-          time: candleOpenSec(r, panel.timeframe),
-          open: Number(r.open_price),
-          high: Number(r.high_price),
-          low: Number(r.low_price),
-          close: Number(r.close_price),
-          observedAt: r.observed_at,
-        }));
+      // FastForex is the only supported FX/metals source. Ignore legacy OANDA
+      // rows so historical cache entries cannot silently override the active feed.
+      panel.provider = "fastFOREX";
+      const filtered = stored.filter((r) => r.raw_metadata?.provider_name === "fastFOREX");
+      const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
-      panel.bars = valid;
-      panel.barTimes = valid.map((b) => b.time);
+      const snapshot = buildMarketDataSnapshot({
+        symbol: reqSymbol,
+        timeframe: reqTf,
+        provider: panel.provider,
+        providerSymbol: route?.providerSymbols?.fastforex || reqSymbol,
+        quoteBasis: route?.quoteBasis || null,
+        closedCandles: valid,
+        formingCandle: null,
+        rejectedCount: rejected.length,
+        duplicatesRemoved,
+      });
+      panel.snapshot = snapshot;
+      panel.bars = snapshot.closedCandles;
+      panel.barTimes = snapshot.closedCandles.map((b) => b.time);
 
-      if (!valid.length) {
+      if (!snapshot.barCount) {
         panel.series.setData([]);
         panel.analysis = null;
         panel.lastPrice = null;
@@ -422,39 +473,39 @@ export function createMultiChartManager({
         panel.priceEl.textContent = "—";
         panel.statusEl.textContent = "NO DATA";
         panel.statusEl.className = "mc-badge warn";
-        panel.emptyEl.textContent = `No ${panel.provider} candles for ${panel.symbol} ${panel.timeframe}`;
+        panel.emptyEl.textContent = `No ${panel.provider} candles for ${reqSymbol} ${reqTf}`;
         renderPanelOverlays(panel);
         return;
       }
 
-      panel.series.setData(valid.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+      panel.series.setData(snapshot.closedCandles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
       panel.chart.timeScale().fitContent();
       panel.emptyEl.style.display = "none";
 
-      const last = valid.at(-1);
-      panel.lastPrice = last.close;
-      panel.lastTime = last.time;
-      panel.priceEl.textContent = formatPrice(last.close);
+      panel.lastPrice = snapshot.latestPrice;
+      panel.lastTime = snapshot.latestCandleTime;
+      panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
 
-      const ageMs = Date.now() - Date.parse(last.observedAt);
-      const maxAge = TIMEFRAME_MAX_AGE_MS[panel.timeframe] ?? 180_000;
-      const freshState = ageMs >= 0 && ageMs <= maxAge ? "FRESH" : ageMs >= 0 && ageMs <= maxAge * 2 ? "AGING" : "STALE";
-      panel.freshness = freshState;
-      panel.statusEl.textContent = freshState;
-      panel.statusEl.className = "mc-badge " + (freshState === "FRESH" ? "good" : freshState === "AGING" ? "warn" : "bad");
+      const freshState = snapshot.sourceStatus.toUpperCase();
+      const shortProv = "FASTFOREX";
+      panel.freshness = `${shortProv} ${freshState}`;
+      panel.statusEl.textContent = `${shortProv} · ${freshState}`;
+      panel.statusEl.title = `${panel.provider} · ${snapshot.providerSymbol}${snapshot.quoteBasis ? " · " + snapshot.quoteBasis : ""}${snapshot.lastClosedCandle ? " · last closed " + new Date(snapshot.lastClosedCandle.time * 1000).toISOString() : ""}`;
+      panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : snapshot.sourceStatus === "aging" ? "warn" : "bad");
 
-      panel.analysis = analyzeTimeframe(valid, panel.timeframe, { skipFreshness: false });
+      panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
       renderPanelOverlays(panel);
 
       if (panel.index === activeIndex) {
         onActiveChange?.(getActiveSnapshot());
       }
     } catch (err) {
+      if (reqGen !== panel.loadGeneration) return;
       panel.freshness = "ERROR";
       panel.statusEl.textContent = "ERR";
       panel.statusEl.className = "mc-badge bad";
       panel.emptyEl.style.display = "grid";
-      panel.emptyEl.textContent = `Failed to load ${panel.symbol} ${panel.timeframe}: ${err?.message || "Error"}`;
+      panel.emptyEl.textContent = `Failed to load ${reqSymbol} ${reqTf}: ${err?.message || "Error"}`;
     }
   }
 
@@ -487,6 +538,7 @@ export function createMultiChartManager({
       lastTime: p.lastTime,
       barCount: p.bars.length,
       bars: p.bars,
+      snapshot: p.snapshot,
       visibleRange: vis,
       cursor: p.cursor,
       analysis: p.analysis,
@@ -545,27 +597,42 @@ export function createMultiChartManager({
     if (!Number.isFinite(timeMs) || timeMs <= 0) return;
 
     for (const p of panels) {
-      if (p.symbol !== tick.symbol || !p.series || p.provider === "OANDA") continue;
+      if (p.symbol !== tick.symbol || !p.series) continue;
+      if (tick.provider && p.provider && String(tick.provider).toLowerCase() !== String(p.provider).toLowerCase()) continue;
       const step = TIMEFRAME_SECONDS[p.timeframe] ?? 60;
       const bucket = Math.floor(timeMs / 1000 / step) * step;
       const lastLoaded = p.barTimes.at(-1) ?? 0;
       if (bucket < lastLoaded) continue;
       if (!p.liveCandle || bucket > p.liveCandle.time) {
-        p.liveCandle = { time: bucket, open: price, high: price, low: price, close: price };
+        p.liveCandle = { time: bucket, open: price, high: price, low: price, close: price, closed: false };
       } else {
         p.liveCandle.high = Math.max(p.liveCandle.high, price);
         p.liveCandle.low = Math.min(p.liveCandle.low, price);
         p.liveCandle.close = price;
+        p.liveCandle.closed = false;
       }
       try {
-        p.series.update(p.liveCandle);
+        p.series.update({ time: p.liveCandle.time, open: p.liveCandle.open, high: p.liveCandle.high, low: p.liveCandle.low, close: p.liveCandle.close });
         if (!p.barTimes.length || bucket > p.barTimes.at(-1)) p.barTimes.push(bucket);
       } catch (_) {}
-      p.lastPrice = price;
+      p.snapshot = buildMarketDataSnapshot({
+        symbol: p.symbol,
+        timeframe: p.timeframe,
+        provider: p.provider,
+        providerSymbol: p.snapshot?.providerSymbol || null,
+        quoteBasis: p.snapshot?.quoteBasis || null,
+        closedCandles: p.bars,
+        formingCandle: { ...p.liveCandle, partial: p.liveCandle.partial !== false },
+        liveTick: { symbol: tick.symbol, price, receivedAtMs: Date.now() },
+      });
+      p.lastPrice = p.snapshot.latestPrice;
+      p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      p.statusEl.textContent = "LIVE";
+      const provTag = p.provider === "Binance" ? "BINANCE" : "FASTFOREX";
+      p.statusEl.textContent = `LIVE · ${provTag}`;
+      p.statusEl.title = `${p.provider} · ${p.snapshot?.providerSymbol || p.symbol}${p.snapshot?.quoteBasis ? " · " + p.snapshot.quoteBasis : ""}`;
       p.statusEl.className = "mc-badge good";
-      p.freshness = "LIVE";
+      p.freshness = `${provTag} LIVE`;
       p.emptyEl.style.display = "none";
       renderPanelOverlays(p);
     }
@@ -595,6 +662,8 @@ export function createMultiChartManager({
       symbol: p.symbol,
       timeframe: p.timeframe,
       provider: p.provider,
+      providerSymbol: p.snapshot?.providerSymbol || p.symbol,
+      quoteBasis: p.snapshot?.quoteBasis || null,
       freshness: p.freshness,
       lastPrice: p.lastPrice,
       direction: p.analysis?.direction ?? "none",

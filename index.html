@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#070a09"><meta name="description" content="Zentrix AI — market intelligence and disciplined trading analysis.">
-<title>ZENTRIX AI</title><link rel="stylesheet" href="./styles.css?v=zentrix-engine-v2-20261226">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307120c' stroke='%238be39c' stroke-width='2'/%3E%3Ctext x='16' y='23' font-family='sans-serif' font-weight='800' font-size='20' text-anchor='middle' fill='%23b8f58a'%3EZ%3C/text%3E%3C/svg%3E">
+<title>ZENTRIX AI</title><link rel="stylesheet" href="./styles.css?v=zentrix-engine-v3-20261226">
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -17,7 +18,7 @@
 <section id="workspace" class="hidden">
 <div class="workspace-head"><div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Trading workspace</h1></div><div class="feed-state"><span class="live-dot"></span><span id="feed-label">DATA LINK CONNECTING</span></div></div>
 <div class="terminal-toolbar">
-  <label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="USDCHF">USDCHF</option><option value="USDCAD">USDCAD</option><option value="AUDUSD">AUDUSD</option><option value="NZDUSD">NZDUSD</option><option value="EURJPY">EURJPY</option><option value="GBPJPY">GBPJPY</option><option value="EURGBP">EURGBP</option><option value="EURCHF">EURCHF</option><option value="EURCAD">EURCAD</option><option value="EURAUD">EURAUD</option><option value="EURNZD">EURNZD</option><option value="GBPCHF">GBPCHF</option><option value="GBPCAD">GBPCAD</option><option value="GBPAUD">GBPAUD</option><option value="GBPNZD">GBPNZD</option><option value="AUDJPY">AUDJPY</option><option value="AUDCAD">AUDCAD</option><option value="AUDCHF">AUDCHF</option><option value="AUDNZD">AUDNZD</option><option value="NZDJPY">NZDJPY</option><option value="NZDCAD">NZDCAD</option><option value="NZDCHF">NZDCHF</option><option value="CADJPY">CADJPY</option><option value="CADCHF">CADCHF</option><option value="CHFJPY">CHFJPY</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="QQQ">QQQ · Nasdaq-100 ETF proxy</option><option value="SPY">SPY · S&P 500 ETF proxy</option><option value="DIA">DIA · Dow Jones ETF proxy</option></select></label>
+  <label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="USDCHF">USDCHF</option><option value="USDCAD">USDCAD</option><option value="AUDUSD">AUDUSD</option><option value="NZDUSD">NZDUSD</option><option value="EURJPY">EURJPY</option><option value="GBPJPY">GBPJPY</option><option value="EURGBP">EURGBP</option><option value="EURCHF">EURCHF</option><option value="EURCAD">EURCAD</option><option value="EURAUD">EURAUD</option><option value="EURNZD">EURNZD</option><option value="GBPCHF">GBPCHF</option><option value="GBPCAD">GBPCAD</option><option value="GBPAUD">GBPAUD</option><option value="GBPNZD">GBPNZD</option><option value="AUDJPY">AUDJPY</option><option value="AUDCAD">AUDCAD</option><option value="AUDCHF">AUDCHF</option><option value="AUDNZD">AUDNZD</option><option value="NZDJPY">NZDJPY</option><option value="NZDCAD">NZDCAD</option><option value="NZDCHF">NZDCHF</option><option value="CADJPY">CADJPY</option><option value="CADCHF">CADCHF</option><option value="CHFJPY">CHFJPY</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option></select></label>
   <div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div>
   <div class="toolbar-right">
     <div class="layout-switch" role="group" aria-label="Chart layout">
@@ -60,8 +61,8 @@
     <button type="button" data-draw-tool="vertical" title="Vertical time line">│ V-Line</button>
     <button type="button" data-draw-tool="zone" title="Rectangle / price zone">▱ Zone</button>
     <button type="button" data-draw-tool="fib" title="Fibonacci retracement">Fib</button>
-    <button type="button" data-draw-tool="rr_long" title="Long Entry / SL / TP Risk:Reward box">▲ Long R:R</button>
-    <button type="button" data-draw-tool="rr_short" title="Short Entry / SL / TP Risk:Reward box">▼ Short R:R</button>
+    <button type="button" data-draw-tool="rr_long" title="Long Entry / SL / TP 1:3 Risk:Reward box">▲ Long 1:3</button>
+    <button type="button" data-draw-tool="rr_short" title="Short Entry / SL / TP 1:3 Risk:Reward box">▼ Short 1:3</button>
     <button type="button" data-draw-tool="measure" title="Measure price and time distance">↔ Measure</button>
     <button type="button" data-draw-tool="text" title="Add text note">T Text</button>
     <button type="button" data-draw-tool="eraser" title="Erase drawing">⌫ Erase</button>
@@ -167,5 +168,5 @@
 </main><footer class="site-footer">ZENTRIX AI <span>•</span> Evidence before execution</footer>
 </div>
 
-<script type="module" src="./app.js?v=zentrix-engine-v2-20261226"></script>
+<script type="module" src="./app.js?v=zentrix-engine-v3-20261226"></script>
 </body></html>
