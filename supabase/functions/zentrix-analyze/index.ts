@@ -510,7 +510,7 @@ Deno.serve(async (req: Request) => {
 
 
     // FastFOREX is the single configured FX/metals market-data source.
-    // Do not silently fall back to legacy OANDA or Twelve Data candles.
+    // Do not silently fall back to any legacy market-data provider.
     const fastForexPriceSource = await admin.from("data_sources")
       .select("id,provider,status,terms_verified,last_success_at")
       .eq("provider", "fastFOREX").eq("data_category", "price").maybeSingle();
