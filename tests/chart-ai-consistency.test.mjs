@@ -137,7 +137,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   assert.equal(drawPromptIntent.params.ratio, 3);
 });
 
-test("assertDataConsistency rejects Binance-vs-TwelveData, BTCUSDT-vs-BTC/USD, quote basis, and price divergence", () => {
+test("assertDataConsistency rejects Binance-vs-FastForex, BTCUSDT-vs-BTC/USD, quote basis, and price divergence", () => {
   const closed = normalizeBinanceKlines(makeRawBinanceKlines(25, 95000, 900_000), "15m", 1_766_800_000_000).closedCandles;
   const binanceSnap = buildMarketDataSnapshot({
     symbol: "BTCUSD",
@@ -149,7 +149,7 @@ test("assertDataConsistency rejects Binance-vs-TwelveData, BTCUSDT-vs-BTC/USD, q
   });
 
   // Simulated legacy split-brain: Binance chart vs fastFOREX Supabase BTC/USD analysis
-  const legacyTwelveDataPayload = {
+  const legacyFastForexPayload = {
     symbol: "BTCUSD",
     analysis: {
       source_validation: {
@@ -163,7 +163,7 @@ test("assertDataConsistency rejects Binance-vs-TwelveData, BTCUSDT-vs-BTC/USD, q
     },
   };
 
-  const res = assertDataConsistency(binanceSnap, legacyTwelveDataPayload);
+  const res = assertDataConsistency(binanceSnap, legacyFastForexPayload);
   assert.equal(res.consistent, false);
   assert.ok(res.reasons.some((r) => /Provider mismatch/i.test(r)));
   assert.ok(res.reasons.some((r) => /Quote\/instrument mismatch/i.test(r)));
