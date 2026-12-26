@@ -483,12 +483,6 @@ async function connectLiveMarketStream(){
     }
     return;
   }
-  if(activeChartProvider==="OANDA"){
-    closeLiveMarketStream(false);
-    $("feed-label").textContent="OANDA CANDLES · NO MIXED LIVE FEED";
-    $("feed-detail").textContent="The selected OANDA candle feed does not use the fastFOREX tick stream. The candle clock follows the selected candle timestamps.";
-    return;
-  }
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
   // Refresh JWT before opening/reconnecting WS so expired tokens do not cause 401 loops.
   let accessToken=currentSession.access_token;
@@ -539,7 +533,7 @@ async function connectLiveMarketStream(){
 }
 function applyLiveTick(tick){
   if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"fastFOREX"});
-  if(activeChartProvider==="Binance"||activeChartProvider==="OANDA")return;
+  if(activeChartProvider==="Binance")return;
   if(!candleSeries||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
   if(!Number.isFinite(timeMs)||timeMs<=0)return;
@@ -1028,7 +1022,7 @@ async function loadChart(){
     connectLiveMarketStream();
     return;
   }
-  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"fastFOREX history + live ticks");
+  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+"fastFOREX history + live ticks";
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -1049,7 +1043,7 @@ async function loadChart(){
     symbol,
     timeframe:tf,
     provider:activeChartProvider,
-    providerSymbol:route?.providerSymbols?.[activeChartProvider==="OANDA"?"oanda":"fastforex"]||symbol,
+    providerSymbol:route?.providerSymbols?.fastforex||symbol,
     quoteBasis:route?.quoteBasis||null,
     closedCandles:validBars,
     formingCandle:liveStreamSymbol===symbol?liveCandle:null,
@@ -1125,7 +1119,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
       if(error)throw new Error(error.message||"Market-data request failed");
-      if(!data||data.error||data.ok!==true)throw new Error(data?.error==="OANDA_API_TOKEN_MISSING"?"OANDA_API_TOKEN_MISSING":data?.detail||data?.error||data?.note||"Provider did not confirm a successful sync");
+      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||data?.note||"FastForex did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
       if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles refreshed from "+(data.provider||"the configured provider")+". "+(data.note||""));
@@ -1209,10 +1203,10 @@ async function loadFeedStatus(){
     drawChartOverlays();
     return;
   }
-  const providerName=activeChartProvider==="OANDA"?"OANDA v20":"fastFOREX";
-  let candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
-    .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf);
-  candleQuery=providerName==="OANDA v20"?candleQuery.filter("raw_metadata->>provider_name","eq","OANDA"):candleQuery;
+  const providerName="fastFOREX";
+  const candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
+    .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
+    .filter("raw_metadata->>provider_name","eq","fastFOREX");
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
     candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
@@ -1502,8 +1496,9 @@ async function getChartAccessAnswer(symbol){
   }
   const [{data:status,error:statusError},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price")
+    supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price,raw_metadata")
       .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
+      .filter("raw_metadata->>provider_name","eq","fastFOREX")
       .order("observed_at",{ascending:false}).limit(1).maybeSingle()
   ]);
   if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
