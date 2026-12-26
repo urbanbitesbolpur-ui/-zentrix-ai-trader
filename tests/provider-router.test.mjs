@@ -8,7 +8,7 @@ import {
   buildBinanceKlineStreamUrl,
 } from "../provider-router.js";
 
-test("resolveProviderRoute routes crypto to Binance, FX/metals to OANDA/FastForex; unsupported ETFs are rejected", () => {
+test("resolveProviderRoute routes crypto to Binance and FX/metals to FastForex; unsupported ETFs are rejected", () => {
   const btc = resolveProviderRoute("BTCUSD");
   assert.equal(btc.assetClass, "crypto");
   assert.equal(btc.primaryProvider, "Binance");
@@ -23,12 +23,14 @@ test("resolveProviderRoute routes crypto to Binance, FX/metals to OANDA/FastFore
   const xau = resolveProviderRoute("XAUUSD");
   assert.equal(xau.assetClass, "metal");
   assert.equal(xau.browserDirectRest, false);
-  assert.equal(xau.providerSymbols.oanda, "XAU_USD");
+  assert.equal(xau.primaryProvider, "fastFOREX");
   assert.equal(xau.providerSymbols.fastforex, "XAUUSD");
   assert.equal(xau.providerSymbols.binance, undefined, "must NEVER silently route XAUUSD to PAXGUSDT");
 
   const eur = resolveProviderRoute("EURUSD");
   assert.equal(eur.assetClass, "forex");
+  assert.equal(eur.primaryProvider, "fastFOREX");
+  assert.equal(eur.providerSymbols.fastforex, "EURUSD");
   assert.equal(eur.providerSymbols.binance, undefined);
 
   assert.equal(resolveProviderRoute("QQQ"), null, "FastForex does not provide ETF OHLC candles; do not invent a replacement feed.");
