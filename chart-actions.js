@@ -332,8 +332,11 @@ export function executeChartAction(classified, deps) {
     }
     const count = Math.min(20, Math.max(1, params.count || 5));
     const slice = snapshot.closedCandles.slice(-count);
+    const quoteTag = snapshot.providerSymbol && snapshot.providerSymbol !== snapshot.symbol
+      ? ` via ${snapshot.providerSymbol}${snapshot.quoteBasis ? ` (${snapshot.quoteBasis})` : ""}`
+      : "";
     const lines = [
-      `${snapshot.symbol} · ${snapshot.timeframe.toUpperCase()} · Provider: ${snapshot.provider} · Status: ${snapshot.sourceStatus.toUpperCase()}`,
+      `${snapshot.symbol}${quoteTag} · ${snapshot.timeframe.toUpperCase()} · Provider: ${snapshot.provider} · Status: ${snapshot.sourceStatus.toUpperCase()}`,
       `Latest displayed price: ${formatPrice(snapshot.latestPrice)} (${snapshot.latestPriceKind.replace(/_/g, " ")})`,
       `Closed candles: ${snapshot.barCount}${snapshot.formingCandle ? " · Forming candle present (unclosed)" : ""}`,
       "",
@@ -380,12 +383,19 @@ export function executeChartAction(classified, deps) {
 
     const step = TIMEFRAME_SECONDS[snapshot.timeframe] ?? 60;
     const anchorTime = snapshot.lastClosedCandle.time;
+    const quoteTag = snapshot.providerSymbol && snapshot.providerSymbol !== snapshot.symbol
+      ? ` via ${snapshot.providerSymbol}${snapshot.quoteBasis ? ` (${snapshot.quoteBasis})` : ""}`
+      : "";
     const drawing = {
       id: `ai-setup-${Date.now()}`,
       source: "ai_action",
       layer: "setup",
       type: "rr_box",
       symbol: snapshot.symbol,
+      provider: snapshot.provider,
+      providerSymbol: snapshot.providerSymbol || snapshot.symbol,
+      quoteBasis: snapshot.quoteBasis || null,
+      snapshotId: snapshot.snapshotId,
       timeframe: snapshot.timeframe,
       direction: levels.direction === "long" ? "buy" : "sell",
       startTime: anchorTime,
@@ -398,7 +408,7 @@ export function executeChartAction(classified, deps) {
       rr: levels.actualRR,
       label: `${levels.direction.toUpperCase()} 1:${levels.actualRR}`,
       status: "ai_drawn",
-      evidence: `${levels.direction.toUpperCase()} 1:${levels.actualRR} setup · Entry ${formatPrice(levels.entry)}, SL ${formatPrice(levels.stopLoss)}, TP ${formatPrice(levels.takeProfit)}${levels.derived ? ` (derived: ${levels.basis})` : " (user-specified levels)"}.`,
+      evidence: `${levels.direction.toUpperCase()} 1:${levels.actualRR} setup · Entry ${formatPrice(levels.entry)}, SL ${formatPrice(levels.stopLoss)}, TP ${formatPrice(levels.takeProfit)}${levels.derived ? ` (derived: ${levels.basis})` : " (user-specified levels)"} · Source: ${snapshot.provider}${quoteTag}.`,
     };
 
     const receipt = deps.addAIDrawing?.(drawing);
@@ -418,7 +428,7 @@ export function executeChartAction(classified, deps) {
 
     const lines = [
       `Drawing ID: ${drawing.id}`,
-      `Confirmed on chart: ${snapshot.symbol} · ${snapshot.timeframe.toUpperCase()} (${snapshot.provider}, ${snapshot.sourceStatus.toUpperCase()})`,
+      `Confirmed on chart: ${snapshot.symbol}${quoteTag} · ${snapshot.timeframe.toUpperCase()} (${snapshot.provider}, ${snapshot.sourceStatus.toUpperCase()})`,
       `Direction: ${levels.direction.toUpperCase()} · Ratio: 1:${levels.actualRR}`,
       `Entry: ${formatPrice(levels.entry)}${levels.derived ? ` (${levels.entrySource.replace(/_/g, " ")})` : ""}`,
       `Stop Loss: ${formatPrice(levels.stopLoss)} (Risk: ${formatPrice(levels.risk)} / ${levels.riskPct}%)`,

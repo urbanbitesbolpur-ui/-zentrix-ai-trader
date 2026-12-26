@@ -27,6 +27,7 @@ import {
   buildMarketDataSnapshot,
   assertDataConsistency,
   buildCompactAIContext,
+  buildSnapshotAnalysisPayload,
 } from "./market-data-contract.js";
 import {
   classifyUserIntent,
@@ -117,8 +118,10 @@ function updateAIContextPill(){
  const snap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
  const sym=snap?.symbol||selectedSymbol();
  const tf=snap?.timeframe||activeTf;
+ const pSym=snap?.snapshot?.providerSymbol||(activeSnapshot?.symbol===sym?activeSnapshot.providerSymbol:null);
+ const symLabel=pSym&&pSym!==sym?`${sym} (${pSym})`:sym;
  const px=snap?.lastPrice??Number(($("chart-price")?.textContent||"").replace(/,/g,""));
- const parts=[`${sym} · ${tf.toUpperCase()}`];
+ const parts=[`${symLabel} · ${tf.toUpperCase()}`];
  if(Number.isFinite(px)&&px>0)parts.push(`Px ${formatPrice(px)}`);
  if(pinnedCursor)parts.push(`PIN ${formatPrice(pinnedCursor.price)}`);
  else if(cursorState&&Number.isFinite(cursorState.price))parts.push(`Cursor ${formatPrice(cursorState.price)}`);
@@ -153,9 +156,15 @@ function buildConversationChartContext(symbol){
  const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
  const targetSymbol=mcSnap?.symbol||symbol;
  const targetTf=mcSnap?.timeframe||activeTf;
+ const targetRoute=resolveProviderRoute(targetSymbol);
  const snap=mcSnap?.snapshot
   ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
-  ||buildMarketDataSnapshot({symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle});
+  ||buildMarketDataSnapshot({
+   symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
+   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":activeChartProvider==="OANDA"?"oanda":"twelvedata"]||targetSymbol,
+   quoteBasis:targetRoute?.quoteBasis||null,
+   closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
+  });
  const finite=(v)=>typeof v==="number"&&Number.isFinite(v)?v:null;
  const text=(v,max=120)=>typeof v==="string"?v.slice(0,max):null;
  let viewport=null;
@@ -373,6 +382,9 @@ function subscribeMarketData(){
   pendingRealtimeRow=null;
   if(!currentSession)return;
   const symbol=selectedSymbol();
+  const route=resolveProviderRoute(symbol);
+  // Never subscribe a Binance-routed crypto chart to Supabase Twelve Data BTC/USD rows.
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance")return;
   marketDataChannel=supabase.channel("zentrix-market-"+symbol)
     .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
       if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
@@ -407,8 +419,9 @@ async function connectLiveMarketStream(){
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
   if(route?.browserDirectWs&&route.primaryProvider==="Binance"){
-    const wsUrl=buildBinanceKlineStreamUrl(symbol,activeTf);
-    const streamKey=symbol+"|"+activeTf;
+    const wsTf=activeTf;
+    const wsUrl=buildBinanceKlineStreamUrl(symbol,wsTf);
+    const streamKey=symbol+"|"+wsTf;
     if(liveMarketSocket&&liveStreamSymbol===streamKey&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
     closeLiveMarketStream(false);
     const generation=liveStreamGeneration;
@@ -416,7 +429,7 @@ async function connectLiveMarketStream(){
     try{
       const ws=new WebSocket(wsUrl);liveMarketSocket=ws;
       $("feed-label").textContent="CONNECTING BINANCE PUBLIC STREAM";
-      $("feed-detail").textContent="Connecting directly to public Binance Vision kline stream ("+route.providerSymbols.binance+" "+activeTf+"). Zero API keys required; USDT spot proxy.";
+      $("feed-detail").textContent="Connecting directly to public Binance Vision kline stream ("+route.providerSymbols.binance+" "+wsTf+"). Zero API keys required; USDT spot proxy.";
       ws.onopen=()=>{
         if(generation!==liveStreamGeneration)return;
         liveReconnectAttempt=0;liveStreamConnectedAtMs=Date.now();
@@ -424,7 +437,7 @@ async function connectLiveMarketStream(){
         $("feed-pill").textContent="LIVE · BINANCE";$("feed-pill").className="pill good";
       };
       ws.onmessage=event=>{
-        if(generation!==liveStreamGeneration||symbol!==selectedSymbol())return;
+        if(generation!==liveStreamGeneration||streamKey!==selectedSymbol()+"|"+activeTf)return;
         let msg;try{msg=JSON.parse(event.data);}catch(_){return;}
         const k=msg?.k;if(!k)return;
         const barTime=Math.floor(Number(k.t)/1000);
@@ -437,7 +450,8 @@ async function connectLiveMarketStream(){
           if(!currentBars.length||barTime>currentBars[currentBars.length-1].time)currentBars.push(bar);
           else if(currentBars[currentBars.length-1].time===barTime)currentBars[currentBars.length-1]=bar;
           liveCandle=null;
-          mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
+          mtfBarsCache[symbol+":"+wsTf]=currentBars.slice(-180);
+          if(latestAnalysis?.symbol===symbol)latestAnalysis.stale=true;
           runLocalAnalysisForActiveChart(false);
         }else{
           liveCandle={...bar,partial:false};
@@ -447,16 +461,18 @@ async function connectLiveMarketStream(){
           if(!barTimes.length||barTime>barTimes[barTimes.length-1])barTimes.push(barTime);
         }catch(_){}
         activeSnapshot=buildMarketDataSnapshot({
-          symbol,timeframe:activeTf,provider:"Binance",
+          symbol,timeframe:wsTf,provider:"Binance",
+          providerSymbol:route.providerSymbols.binance,
+          quoteBasis:route.quoteBasis,
           closedCandles:currentBars,formingCandle:liveCandle,
           liveTick:{symbol,price:c,receivedAtMs:liveLastTickAt},
         });
         $("chart-empty").style.display="none";chartHasData=true;
         $("chart-price").textContent=c.toLocaleString("en-US",{maximumFractionDigits:6});
         $("chart-time").textContent=(isClosed?"BINANCE CLOSED CANDLE":"BINANCE LIVE KLINE")+" · "+new Date(Number(msg.E||Date.now())).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-        $("feed-detail").textContent="Binance Public Vision · "+route.providerSymbols.binance+" "+activeTf+" · "+(isClosed?"candle closed":"forming candle")+" · USDT spot proxy (no API key required).";
+        $("feed-detail").textContent="Binance Public Vision · "+route.providerSymbols.binance+" "+wsTf+" · "+(isClosed?"candle closed":"forming candle")+" · USDT spot proxy (no API key required).";
         evaluateTrackedSetups(symbol,bar,true);
-        if(multiChart?.isActive())multiChart.applyTick({symbol,price:c,timestamp:msg.E||Date.now()});
+        if(multiChart?.isActive())multiChart.applyTick({symbol,provider:"Binance",price:c,timestamp:msg.E||Date.now()});
         updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();drawChartOverlays();
       };
       ws.onerror=()=>{if(generation===liveStreamGeneration)$("feed-label").textContent="BINANCE STREAM ERROR";};
@@ -522,7 +538,8 @@ async function connectLiveMarketStream(){
   }
 }
 function applyLiveTick(tick){
-  if(multiChart?.isActive())multiChart.applyTick(tick);
+  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"Twelve Data"});
+  if(activeChartProvider==="Binance"||activeChartProvider==="OANDA")return;
   if(!candleSeries||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
   if(!Number.isFinite(timeMs)||timeMs<=0)return;
@@ -545,10 +562,13 @@ function applyLiveTick(tick){
     if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
   }catch(_){return;}
   // Keep closed candles strictly separate from the live forming candle in activeSnapshot
+  const tickRoute=resolveProviderRoute(selectedSymbol());
   activeSnapshot=buildMarketDataSnapshot({
     symbol:selectedSymbol(),
     timeframe:activeTf,
     provider:activeChartProvider,
+    providerSymbol:tickRoute?.providerSymbols?.twelvedata||selectedSymbol(),
+    quoteBasis:tickRoute?.quoteBasis||null,
     closedCandles:currentBars,
     formingCandle:{...liveCandle,partial:liveCandlePartial},
     liveTick:{symbol:tick.symbol,price,receivedAtMs:liveLastTickAt},
@@ -951,45 +971,61 @@ async function loadChart(){
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+    activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
     $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
     if(!chartHasData)setChartMessage("Loading "+esc(route.providerSymbols.binance)+" "+esc(tf)+" from Binance Public Vision…");
+    let binRes=null,binErr=null;
     try{
-      const binRes=await fetchBinanceCandles(symbol,tf,350);
-      if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
-      if(binRes.ok){
-        activeChartProvider="Binance";
-        activeSnapshot=buildMarketDataSnapshot({
-          symbol,timeframe:tf,provider:"Binance",
-          closedCandles:binRes.closedCandles,
-          formingCandle:binRes.formingCandle,
-          liveTick:binRes.formingCandle?{symbol,price:binRes.formingCandle.close,receivedAtMs:Date.now()}:null,
-          rejectedCount:binRes.rejected,
-        });
-        const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-        candleSeries.setData(series);
-        barTimes=series.map(b=>b.time);
-        currentBars=activeSnapshot.closedCandles;
-        liveCandle=binRes.formingCandle;
-        mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
-        runLocalAnalysisForActiveChart(false);
-        if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
-        chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;
-        $("chart-symbol").textContent=symbol+" · "+binRes.providerSymbol;
-        $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-        $("chart-time").textContent="BINANCE "+(binRes.formingCandle?"LIVE KLINE":"CLOSED CANDLE")+" · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-        $("chart-empty").style.display="none";
-        $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
-        $("feed-pill").textContent="BINANCE · PUBLIC SPOT";$("feed-pill").className="pill good";
-        $("feed-label").textContent="BINANCE PUBLIC VISION · NO KEY";
-        $("feed-detail").textContent=route.note+" Historical candles and live kline WebSocket both come from Binance Public Vision (zero Twelve Data credits used).";
-        updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
-        evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
-        updateAIContextPill();
-        connectLiveMarketStream();
-        return;
-      }
-    }catch(_){}
+      binRes=await fetchBinanceCandles(symbol,tf,350);
+    }catch(err){
+      binErr=err?.message||"network error";
+    }
+    if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
+    if(!binRes?.ok){
+      const reason=binErr||binRes?.error||"no valid candles returned";
+      candleSeries.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;localMtfAnalysis=null;updateMtfMatrixUI(null);
+      const line=$("candle-clock-line");if(line)line.style.display="none";if($("candle-clock-price"))$("candle-clock-price").textContent="—";
+      chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="BINANCE UNAVAILABLE";
+      $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · Unavailable";
+      $("feed-pill").textContent="BINANCE · ERROR";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="BINANCE PUBLIC VISION UNAVAILABLE";
+      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute Twelve Data BTC/USD because quote basis and candle history differ.";
+      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute Twelve Data BTC/USD. Click Refresh to retry.</small>");
+      drawChartOverlays();updateAIContextPill();
+      return;
+    }
+    activeSnapshot=buildMarketDataSnapshot({
+      symbol,timeframe:tf,provider:"Binance",
+      providerSymbol:binRes.providerSymbol,
+      quoteBasis:binRes.quoteBasis,
+      closedCandles:binRes.closedCandles,
+      formingCandle:binRes.formingCandle,
+      liveTick:null,
+      rejectedCount:binRes.rejected,
+    });
+    const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+    candleSeries.setData(series);
+    barTimes=series.map(b=>b.time);
+    currentBars=activeSnapshot.closedCandles;
+    liveCandle=activeSnapshot.formingCandle;
+    mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
+    runLocalAnalysisForActiveChart(false);
+    if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
+    chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;
+    $("chart-symbol").textContent=symbol+" · "+binRes.providerSymbol;
+    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+    $("chart-time").textContent="BINANCE "+(activeSnapshot.formingCandle?"FORMING CANDLE (REST)":"CLOSED CANDLE")+" · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+    $("chart-empty").style.display="none";
+    $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
+    $("feed-pill").textContent="BINANCE · PUBLIC SPOT";$("feed-pill").className="pill good";
+    $("feed-label").textContent="BINANCE PUBLIC VISION · NO KEY";
+    $("feed-detail").textContent=route.note+" Historical candles, AI analysis, drawings, and live kline WebSocket all use Binance Public Vision (zero Twelve Data credits used).";
+    updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
+    evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
+    updateAIContextPill();
+    connectLiveMarketStream();
+    return;
   }
   $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
@@ -1012,6 +1048,8 @@ async function loadChart(){
     symbol,
     timeframe:tf,
     provider:activeChartProvider,
+    providerSymbol:route?.providerSymbols?.[activeChartProvider==="OANDA"?"oanda":"twelvedata"]||symbol,
+    quoteBasis:route?.quoteBasis||null,
     closedCandles:validBars,
     formingCandle:liveStreamSymbol===symbol?liveCandle:null,
     liveTick:liveStreamSymbol===symbol&&liveLastTickAt?{symbol,price:liveCandle?.close,receivedAtMs:liveLastTickAt}:null,
@@ -1049,6 +1087,16 @@ async function loadChart(){
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
+  const route=resolveProviderRoute(symbol);
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+    // Never call Twelve Data zentrix-price-sync for Binance-routed crypto.
+    if(reason!=="analysis"){
+      await loadChart();
+      connectLiveMarketStream();
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" ("+route.providerSymbols.binance+") directly from Binance Public Vision ("+route.quoteBasis+"). Zero Twelve Data credits used.");
+    }
+    return {ok:true,provider:"Binance",providerSymbol:route.providerSymbols.binance,direct:true};
+  }
   if(syncInFlight){
     const activeRequest=syncInFlight;
     const completed=await activeRequest;
@@ -1113,7 +1161,22 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
 }
 function restoreLiveStreamStatus(){
  if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
+ const route=resolveProviderRoute(selectedSymbol());
+ const isBinance=activeChartProvider==="Binance"||(route?.browserDirectWs&&route.primaryProvider==="Binance");
  const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+ if(isBinance){
+  const binSym=route?.providerSymbols?.binance||selectedSymbol();
+  if(age===null||age<=30){
+   $("feed-label").textContent="LIVE · BINANCE PUBLIC SPOT";
+   $("feed-pill").textContent="LIVE · BINANCE";$("feed-pill").className="pill good";
+   $("feed-detail").textContent="Binance Public Vision stream · "+binSym+" "+activeTf+(age!==null?" · last update "+age+"s ago":" · connected")+". USDT spot proxy (no API key required).";
+  }else{
+   $("feed-label").textContent="BINANCE STREAM · NO RECENT KLINE";
+   $("feed-pill").textContent="NO RECENT TICK";$("feed-pill").className="pill warn";
+   $("feed-detail").textContent="The Binance WebSocket remains open, but no kline update arrived for "+age+"s. REST candles remain displayed.";
+  }
+  return true;
+ }
  if(age===null){
   $("feed-label").textContent="LIVE STREAM CONNECTED · WAITING FOR FIRST TICK";
   $("feed-pill").textContent="STREAM CONNECTED";$("feed-pill").className="pill good";
@@ -1130,6 +1193,21 @@ function restoreLiveStreamStatus(){
  return true;
 }
 async function loadFeedStatus(){
+  const route=resolveProviderRoute(selectedSymbol());
+  if(activeChartProvider==="Binance"||(route?.browserDirectRest&&route.primaryProvider==="Binance")){
+    if(restoreLiveStreamStatus())return;
+    const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
+    const ok=Boolean(snap?.barCount);
+    const fresh=Boolean(snap?.isFresh);
+    $("feed-pill").textContent=fresh?"BINANCE · PUBLIC SPOT":ok?"BINANCE · "+snap.sourceStatus.toUpperCase():"BINANCE · ERROR";
+    $("feed-pill").className="pill "+(fresh?"good":ok?"warn":"bad");
+    $("feed-label").textContent=ok?"BINANCE PUBLIC VISION · NO KEY":"BINANCE PUBLIC VISION UNAVAILABLE";
+    $("feed-detail").textContent=ok
+      ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero Twelve Data credits used."
+      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No Twelve Data BTC/USD fallback is silently substituted.";
+    drawChartOverlays();
+    return;
+  }
   const providerName=activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
   let candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
     .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf);
@@ -1170,11 +1248,16 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-$("symbol").addEventListener("change",async()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);connectLiveMarketStream();updateAIContextPill();scheduleChatSave();});
+$("symbol").addEventListener("change",async()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);connectLiveMarketStream();updateAIContextPill();scheduleChatSave();});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
+  const route=resolveProviderRoute(selectedSymbol());
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+    if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN)connectLiveMarketStream();
+    return;
+  }
   if(liveMarketSocket&&liveMarketSocket.readyState===WebSocket.OPEN)return;
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
 },15000);
@@ -1185,7 +1268,7 @@ document.addEventListener("visibilitychange",()=>{
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
   else loadChart();
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>syncMarket(selectedSymbol(),"timeframe-change",activeTf)).then(()=>scheduleChatSave());});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>{const route=resolveProviderRoute(selectedSymbol());if(route?.browserDirectRest&&route.primaryProvider==="Binance"){connectLiveMarketStream();return;}return syncMarket(selectedSymbol(),"timeframe-change",activeTf);}).then(()=>scheduleChatSave());});
 
 function currentTimeframeDrawings(){
  const sym=selectedSymbol();
@@ -1308,7 +1391,11 @@ function formatAnalystResponse(raw,symbol,prompt=""){
 }
 function renderMarketEvidence(d){
  const a=d.analysis||{},frames=a.timeframes||{},indicators=a.technical_indicators||{};
- const lines=[(d.symbol||selectedSymbol())+" — MARKET EVIDENCE","Data quality: "+(d.data_quality||"unknown")+". This is analysis context, not an automatic trade recommendation."];
+ const prov=a.source_validation?.provider||d.provider||"unknown";
+ const pSym=a.source_validation?.provider_symbol||d.provider_symbol||d.symbol||selectedSymbol();
+ const basis=a.source_validation?.quote_basis||d.quote_basis||null;
+ const symLabel=pSym&&pSym!==(d.symbol||selectedSymbol())?`${d.symbol||selectedSymbol()} (${pSym}${basis?" · "+basis:""})`:(d.symbol||selectedSymbol());
+ const lines=[symLabel+" — MARKET EVIDENCE","Source: "+prov+" · Data quality: "+(d.data_quality||"unknown")+". This is analysis context, not an automatic trade recommendation."];
  for(const tf of ["1d","4h","1h","30m","15m","5m","1m"]){
   const frame=frames[tf],tech=indicators[tf];if(!frame&&!tech)continue;
   const bias=frame?(frame.direction==="buy"?"bullish":frame.direction==="sell"?"bearish":frame.priorTrend||"mixed"):"unavailable";
@@ -1330,7 +1417,7 @@ function renderMarketEvidence(d){
   if(frame?.sweepHigh)line+="; high sweep";
   lines.push(line+".");
  }
- lines.push("Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
+ lines.push(prov==="Binance"?"Exchange spot volume is present on Binance klines, but CVD, footprint, and order-book flow are not inferred from OHLC candles.":"Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
  lines.push("No trade verdict has been forced. Ask for a trade plan or entry assessment if you want that separate evaluation.");
  return lines.join("\n");
 }
@@ -1402,9 +1489,16 @@ function isChartActionFollowup(prompt,priorMessages,symbol){
 function isLiveChartQuestion(prompt){
   return /\b(?:can|could|do|does)\s+(?:you|zentrix)\s+(?:read|see|view|access|check)\b/i.test(prompt)
     && /\b(?:live|current|real[- ]time)\b/i.test(prompt)
-    && /\b(?:chart|market|xauusd|xau\/usd)\b/i.test(prompt);
+    && /\b(?:chart|market|xauusd|xau\/usd|btcusd|ethusd|btc|eth)\b/i.test(prompt);
 }
 async function getChartAccessAnswer(symbol){
+  const route=resolveProviderRoute(symbol);
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+    const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
+    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute Twelve Data BTC/USD.";
+    const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
+    return "Yes. I am reading "+symbol+" via Binance Public Vision "+route.providerSymbols.binance+" ("+route.quoteBasis+") on "+activeTf.toUpperCase()+". Status: "+snap.sourceStatus.toUpperCase()+". Latest price: "+formatPrice(snap.latestPrice)+" ("+snap.latestPriceKind.replace(/_/g," ")+"), "+snap.barCount+" closed candles, latest timestamp "+lastTime+". Note: quote basis is USDT spot proxy, not USD spot.";
+  }
   const [{data:status,error:statusError},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
     supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price")
@@ -1459,7 +1553,13 @@ async function runAnalysis(prompt){
         const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
         if(mcSnap?.snapshot)return mcSnap.snapshot;
         if(activeSnapshot&&activeSnapshot.symbol===symbol&&activeSnapshot.timeframe===activeTf)return activeSnapshot;
-        return currentBars.length?buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:activeChartProvider,closedCandles:currentBars,formingCandle:liveCandle}):null;
+        const r=resolveProviderRoute(symbol);
+        return currentBars.length?buildMarketDataSnapshot({
+          symbol,timeframe:activeTf,provider:activeChartProvider,
+          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":activeChartProvider==="OANDA"?"oanda":"twelvedata"]||symbol,
+          quoteBasis:r?.quoteBasis||null,
+          closedCandles:currentBars,formingCandle:liveCandle
+        }):null;
       },
       getActiveAnalysis:()=>localMtfAnalysis?.symbol===symbol?localMtfAnalysis:null,
       getPinnedCursor:()=>pinnedCursor,
@@ -1526,30 +1626,94 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE CONFIRMED":"NO FRESH QUOTE — STALE OR UNAVAILABLE")+"\nHealth service: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\nMarket state: "+(q.market_state||"not supplied")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nRead-only diagnostic only. A healthy service does not mean a live market quote. BiQuote prices are indicative, may differ from OANDA:XAUUSD, and are not approved for trading decisions.";
       return;
     }
+    const activeRoute=resolveProviderRoute(symbol);
+    const useDirectBinance=Boolean(marketMode&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance");
+    let data=null;
     if(marketMode){
        aiStructureDrawings=[];
        aiOverlaySelection=[];
        overlaysEnabled=false;
        drawChartOverlays();
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
-       setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
-       wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
-       // Refresh one timeframe at a time. A seven-timeframe batch can overload
-       // free-tier providers and fail as a whole even when most candle sets are valid.
-       const syncResults=[];
-       for(const tf of requiredFrames){
-         setAnalysisStage("Refreshing "+tf+" candles for "+symbol+"…",true);
-         const result=await syncMarket(symbol,"analysis",[tf]);
-         if(!result){
-           wait.querySelector(".message-body").textContent="Market data refresh failed at "+tf+". No stale candle data was used and no trade decision was generated. Check the provider status above, then refresh this timeframe and retry.";
+       if(useDirectBinance){
+         setAnalysisStage("Loading all seven "+activeRoute.providerSymbols.binance+" timeframes from Binance Public Vision…",true);
+         wait.querySelector(".message-body").textContent="Fetching unified 7-timeframe Binance Public Vision snapshot ("+activeRoute.providerSymbols.binance+", "+activeRoute.quoteBasis+")…";
+         const results=await Promise.all(requiredFrames.map(async tf=>{
+           try{
+             const res=await fetchBinanceCandles(symbol,tf,250);
+             return {tf,res};
+           }catch(err){
+             return {tf,res:{ok:false,error:err?.message||"network error"}};
+           }
+         }));
+         const tfBars={};
+         let activeFetch=null;
+         const failedTfs=[];
+         for(const {tf,res} of results){
+           if(res?.ok&&res.closedCandles?.length){
+             tfBars[tf]=res.closedCandles;
+             mtfBarsCache[symbol+":"+tf]=res.closedCandles.slice(-180);
+             if(tf===activeTf)activeFetch=res;
+           }else{
+             failedTfs.push(tf+" ("+(res?.error||"unavailable")+")");
+           }
+         }
+         if(!activeFetch?.ok||!activeFetch.closedCandles?.length){
+           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute Twelve Data BTC/USD because quote basis and candle history differ.";
            return;
          }
-         syncResults.push(result);
+         // Sync active chart series + activeSnapshot with the exact same Binance fetch fed into MTF & AI
+         activeChartProvider="Binance";
+         const liveTickFresh=liveStreamSymbol===symbol+"|"+activeTf&&liveLastTickAt&&(Date.now()-liveLastTickAt<=30_000)&&Number.isFinite(liveCandle?.close);
+         activeSnapshot=buildMarketDataSnapshot({
+           symbol,timeframe:activeTf,provider:"Binance",
+           providerSymbol:activeFetch.providerSymbol,
+           quoteBasis:activeFetch.quoteBasis,
+           closedCandles:activeFetch.closedCandles,
+           formingCandle:liveCandle&&liveCandle.time>=activeFetch.closedCandles.at(-1).time?liveCandle:activeFetch.formingCandle,
+           liveTick:liveTickFresh?{symbol,price:liveCandle.close,receivedAtMs:liveLastTickAt}:null,
+           rejectedCount:activeFetch.rejected,
+         });
+         const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+         candleSeries?.setData(series);
+         barTimes=series.map(b=>b.time);
+         currentBars=activeSnapshot.closedCandles;
+         chartHasData=true;liveChartContext=symbol+"|"+activeTf;
+         $("chart-symbol").textContent=symbol+" · "+activeFetch.providerSymbol;
+         $("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;
+         $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+         $("chart-meta").textContent=tfLabels[activeTf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
+         $("chart-empty").style.display="none";
+         updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();
+         setThinkingStep("structure");
+         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:activeTf,skipFreshness:false});
+         if(failedTfs.length){
+           localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
+         }
+         data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
+         wait.querySelector(".message-body").textContent=failedTfs.length
+           ?"Binance snapshot loaded with missing timeframe(s): "+failedTfs.join(", ")+". Running transparent analysis on verified Binance candles only…"
+           :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero Twelve Data / Supabase BTC/USD mixed.";
+       }else{
+         setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
+         wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
+         // Refresh one timeframe at a time. A seven-timeframe batch can overload
+         // free-tier providers and fail as a whole even when most candle sets are valid.
+         const syncResults=[];
+         for(const tf of requiredFrames){
+           setAnalysisStage("Refreshing "+tf+" candles for "+symbol+"…",true);
+           const result=await syncMarket(symbol,"analysis",[tf]);
+           if(!result){
+             wait.querySelector(".message-body").textContent="Market data refresh failed at "+tf+". No stale candle data was used and no trade decision was generated. Check the provider status above, then refresh this timeframe and retry.";
+             return;
+           }
+           syncResults.push(result);
+         }
+         wait.querySelector(".message-body").textContent=syncResults.every(x=>x.cached)?"All required timeframe candles were already fresh.":"All seven timeframe refreshes completed successfully.";
+         await loadChart();await loadFeedStatus();
        }
-       wait.querySelector(".message-body").textContent=syncResults.every(x=>x.cached)?"All required timeframe candles were already fresh.":"All seven timeframe refreshes completed successfully.";
-       await loadChart();await loadFeedStatus();
      }
-    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode)setThinkingStep("structure");
+    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode&&!useDirectBinance)setThinkingStep("structure");
     if(!marketMode){
       const recent=[...document.querySelectorAll(".chat-message:not(.is-loading)")].slice(-13,-1).map(node=>{
         const role=node.classList.contains("user")?"USER":"ZENTRIX";
@@ -1562,30 +1726,38 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
-    const {data,error}=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:analysisRequestPrompt,mode:"market",skip_ai:true}});
-    if(error||data?.error){
-      let message=data?.detail||data?.error||error?.message||"Unknown error";
-      if(error?.context&&typeof error.context.json==="function"){
-        try{const body=await error.context.json();message=body?.instruction||body?.error||body?.message||message;}catch(_){}
+    if(!useDirectBinance){
+      const invoked=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:analysisRequestPrompt,mode:"market",skip_ai:true}});
+      data=invoked.data;
+      const error=invoked.error;
+      if(error||data?.error){
+        let message=data?.detail||data?.error||error?.message||"Unknown error";
+        if(error?.context&&typeof error.context.json==="function"){
+          try{const body=await error.context.json();message=body?.instruction||body?.error||body?.message||message;}catch(_){}
+        }
+        wait.querySelector(".message-body").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
+        return;
       }
-      wait.querySelector(".message-body").textContent=marketMode ? ("I couldn’t complete the market analysis: "+message) : ("I couldn’t reply just now: "+message+". Please try again.");
-      return;
     }
     if(marketMode){
       setThinkingStep("mtf");
-      latestAnalysis={...data,stale:false};
       const consistency=activeSnapshot?assertDataConsistency(activeSnapshot,data):{consistent:true,reasons:[]};
       if(!consistency.consistent){
-        addMessage("assistant","DATA MISMATCH WARNING","Chart and analysis datasets differed:\n- "+consistency.reasons.join("\n- ")+"\nDo not rely on mixed prices until both use the same fresh provider and symbol.");
+        wait.querySelector(".message-body").textContent="ANALYSIS REJECTED — CHART & ANALYSIS DATA MISMATCH\n\n- "+consistency.reasons.join("\n- ")+"\n\nNo mixed-provider analysis, drawings, or AI explanation were produced. Refresh the chart and retry once both use the exact same provider, symbol, quote basis, and candle series.";
+        setAnalysisStage("Analysis rejected (data mismatch)",false);
+        return;
       }
+      latestAnalysis={...data,stale:false};
       const srvCandles=data?.analysis?.ohlc_candles||{};
       if(Object.keys(srvCandles).length){
         for(const tf of TIMEFRAME_ORDER){
           if(Array.isArray(srvCandles[tf])&&srvCandles[tf].length){
-            mtfBarsCache[symbol+":"+tf]=srvCandles[tf].map(r=>({time:Number(r[0]),open:Number(r[1]),high:Number(r[2]),low:Number(r[3]),close:Number(r[4])}));
+            mtfBarsCache[symbol+":"+tf]=srvCandles[tf].map(r=>Array.isArray(r)?{time:Number(r[0]),open:Number(r[1]),high:Number(r[2]),low:Number(r[3]),close:Number(r[4])}:r);
           }
         }
-        localMtfAnalysis=analyzeMultiTimeframe(symbol,srvCandles,{activeTimeframe:activeTf,skipFreshness:false});
+        if(!useDirectBinance){
+          localMtfAnalysis=analyzeMultiTimeframe(symbol,srvCandles,{activeTimeframe:activeTf,skipFreshness:false});
+        }
         updateMtfMatrixUI(localMtfAnalysis);
         renderJournal();
       }
@@ -1625,8 +1797,14 @@ async function runAnalysis(prompt){
     }else try{
       setThinkingStep("ai");
       setAnalysisStage(selectedAIModelName()+" is explaining the verified market structure…",true);
-      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Unless ICT/SMC was explicitly requested, the engine's top-level decision, grade and score describe only its separately reported ICT/SMC structural filter; they are not universal trade verdicts or confidence scores for other methods. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. For general market analysis, do not force a BUY/SELL/NO TRADE verdict; explain market condition, evidence, scenarios and invalidation naturally. Only provide a trade qualification when the user explicitly asks for an entry, setup or trade decision. For an explicit ICT/SMC trade request, respect the deterministic ICT/SMC structural filter: never upgrade its NO_TRADE or INSUFFICIENT_DATA result; WATCH is only a candidate, never an entry instruction. For an adaptive or non-ICT methodology, the ICT/SMC filter is only one evidence family and is not a universal veto: assess the requested or best-fit method using the actual supplied indicators and OHLC evidence. Regardless of method, never describe an actionable candidate unless data_quality is verified, the news calendar is fresh, and the high-impact news window is clear. If those data/news gates fail, provide market context only and explicitly withhold a trade candidate. No broker-accurate lot size is available unless a verified broker specification is supplied. Use supplied technical_indicators when relevant; never invent indicator values. Never invent trade prices. Identify exact missing or stale timeframes. Never output raw JSON or internal variable names.";
-      const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(data);
+      const compactTimeframes=Object.fromEntries(Object.entries(data.analysis?.timeframes||{}).map(([k,v])=>{
+        if(!v||typeof v!=="object")return [k,v];
+        const {drawings:_omitDrawings,...rest}=v;
+        return [k,rest];
+      }));
+      const promptEvidence={...data,analysis:{...(data.analysis||{}),timeframes:compactTimeframes}};
+      const analystPrompt="You are ZENTRIX, a professional, chart-aware multi-methodology market analyst. The deterministic engine output is the factual evidence available to you, not a mandate to use ICT/SMC in every answer. Unless ICT/SMC was explicitly requested, the engine's top-level decision, grade and score describe only its separately reported ICT/SMC structural filter; they are not universal trade verdicts or confidence scores for other methods. Selected analysis approach: "+analysisMethod+". If the user explicitly requested a methodology, use that methodology; otherwise choose the most relevant approach from the supplied evidence and clearly state limitations. Never invent prices, candles, volume, order flow, news, indicators, entries, stops, targets or broker specifications. Separate broad market context from trade qualification. Use 1H for directional context, 4H/1D for broader context, 15M for setup, 5M for entry context and 1M for refinement when the question concerns intraday trading; do not force all timeframes into unrelated questions. Do not dump every calculated level. Mention only levels that materially affect the current narrative. BSL, SSL, equilibrium, premium/discount, FVG and order blocks are optional concepts: include them only when relevant to the request and supported by the data. A market analysis must explain trend/condition, what price is doing, key evidence, bullish and bearish scenarios, invalidation and what would change the view. If asked to draw important structure without naming a method, identify confirmed swing highs and lows and their HH/HL/LH/LL sequence from supplied OHLC; do not default to BSL/SSL, equilibrium, premium/discount or every ICT label. Chart annotations must be few, directly supported by candle timestamps and prices, and limited to the active chart timeframe. For general market analysis, do not force a BUY/SELL/NO TRADE verdict; explain market condition, evidence, scenarios and invalidation naturally. Only provide a trade qualification when the user explicitly asks for an entry, setup or trade decision. For an explicit ICT/SMC trade request, respect the deterministic ICT/SMC structural filter: never upgrade its NO_TRADE or INSUFFICIENT_DATA result; WATCH is only a candidate, never an entry instruction. For an adaptive or non-ICT methodology, the ICT/SMC filter is only one evidence family and is not a universal veto: assess the requested or best-fit method using the actual supplied indicators and OHLC evidence. Regardless of method, never describe an actionable candidate unless data_quality is verified, the news calendar is fresh, and the high-impact news window is clear. If those data/news gates fail, provide market context only and explicitly withhold a trade candidate. No broker-accurate lot size is available unless a verified broker specification is supplied. Use supplied technical_indicators when relevant; never invent indicator values. Never invent trade prices. Identify exact missing or stale timeframes. Always state the exact data source and quote basis when provider_symbol differs from symbol (e.g. BTCUSDT USDT spot proxy). Never output raw JSON or internal variable names.";
+      const fullAnalysisPrompt=analystPrompt+"\n\nAUTHORITATIVE DETERMINISTIC ENGINE OUTPUT (JSON; use only these facts):\n"+JSON.stringify(promptEvidence);
       aiText=await askOpenRouter(fullAnalysisPrompt,symbol,partial=>{
         const body=wait.querySelector(".message-body");body.textContent=partial;$("chat-log").scrollTop=$("chat-log").scrollHeight;
       });

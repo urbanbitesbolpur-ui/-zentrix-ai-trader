@@ -380,33 +380,56 @@ export function createMultiChartManager({
       if (route?.browserDirectRest && route.primaryProvider === "Binance") {
         const binRes = await fetchBinanceCandles(reqSymbol, reqTf, 250);
         if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
-        if (binRes.ok) {
+        if (!binRes.ok) {
           panel.provider = "Binance";
-          const snapshot = buildMarketDataSnapshot({
-            symbol: reqSymbol,
-            timeframe: reqTf,
-            provider: "Binance",
-            closedCandles: binRes.closedCandles,
-            formingCandle: binRes.formingCandle,
-            rejectedCount: binRes.rejected,
-          });
-          panel.snapshot = snapshot;
-          panel.bars = snapshot.closedCandles;
-          panel.barTimes = snapshot.chartCandles.map((b) => b.time);
-          panel.series.setData(snapshot.chartCandles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
-          panel.chart.timeScale().fitContent();
-          panel.emptyEl.style.display = "none";
-          panel.lastPrice = snapshot.latestPrice;
-          panel.lastTime = snapshot.latestCandleTime;
-          panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
-          panel.freshness = "BINANCE " + snapshot.sourceStatus.toUpperCase();
-          panel.statusEl.textContent = "BINANCE";
-          panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : "warn");
-          panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
+          panel.snapshot = null;
+          panel.bars = [];
+          panel.barTimes = [];
+          panel.series.setData([]);
+          panel.analysis = null;
+          panel.lastPrice = null;
+          panel.lastTime = null;
+          panel.freshness = "BINANCE ERR";
+          panel.priceEl.textContent = "—";
+          panel.statusEl.textContent = "BINANCE ERR";
+          panel.statusEl.className = "mc-badge bad";
+          panel.statusEl.title = binRes.error || "Binance Public Vision unavailable";
+          panel.emptyEl.style.display = "grid";
+          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No Twelve Data BTC/USD substitution.`;
           renderPanelOverlays(panel);
           if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
           return;
         }
+        panel.provider = "Binance";
+        const snapshot = buildMarketDataSnapshot({
+          symbol: reqSymbol,
+          timeframe: reqTf,
+          provider: "Binance",
+          providerSymbol: binRes.providerSymbol,
+          quoteBasis: binRes.quoteBasis,
+          closedCandles: binRes.closedCandles,
+          formingCandle: binRes.formingCandle,
+          liveTick: null,
+          rejectedCount: binRes.rejected,
+        });
+        panel.snapshot = snapshot;
+        panel.bars = snapshot.closedCandles;
+        panel.barTimes = snapshot.chartCandles.map((b) => b.time);
+        panel.liveCandle = snapshot.formingCandle;
+        panel.series.setData(snapshot.chartCandles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+        panel.chart.timeScale().fitContent();
+        panel.emptyEl.style.display = "none";
+        panel.lastPrice = snapshot.latestPrice;
+        panel.lastTime = snapshot.latestCandleTime;
+        panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
+        panel.freshness = "BINANCE " + snapshot.sourceStatus.toUpperCase();
+        panel.statusEl.textContent = "BINANCE";
+        panel.statusEl.title = `${binRes.providerSymbol} · ${binRes.quoteBasis}`;
+        panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : "warn");
+        panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
+        renderPanelOverlays(panel);
+        if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
+        return;
       }
       const { data, error } = await supabase
         .from("market_data")
@@ -429,6 +452,8 @@ export function createMultiChartManager({
         symbol: reqSymbol,
         timeframe: reqTf,
         provider: panel.provider,
+        providerSymbol: route?.providerSymbols?.[panel.provider === "OANDA" ? "oanda" : "twelvedata"] || reqSymbol,
+        quoteBasis: route?.quoteBasis || null,
         closedCandles: valid,
         formingCandle: null,
         rejectedCount: rejected.length,
@@ -570,26 +595,39 @@ export function createMultiChartManager({
 
     for (const p of panels) {
       if (p.symbol !== tick.symbol || !p.series || p.provider === "OANDA") continue;
+      if (tick.provider && p.provider && String(tick.provider).toLowerCase() !== String(p.provider).toLowerCase()) continue;
       const step = TIMEFRAME_SECONDS[p.timeframe] ?? 60;
       const bucket = Math.floor(timeMs / 1000 / step) * step;
       const lastLoaded = p.barTimes.at(-1) ?? 0;
       if (bucket < lastLoaded) continue;
       if (!p.liveCandle || bucket > p.liveCandle.time) {
-        p.liveCandle = { time: bucket, open: price, high: price, low: price, close: price };
+        p.liveCandle = { time: bucket, open: price, high: price, low: price, close: price, closed: false };
       } else {
         p.liveCandle.high = Math.max(p.liveCandle.high, price);
         p.liveCandle.low = Math.min(p.liveCandle.low, price);
         p.liveCandle.close = price;
+        p.liveCandle.closed = false;
       }
       try {
-        p.series.update(p.liveCandle);
+        p.series.update({ time: p.liveCandle.time, open: p.liveCandle.open, high: p.liveCandle.high, low: p.liveCandle.low, close: p.liveCandle.close });
         if (!p.barTimes.length || bucket > p.barTimes.at(-1)) p.barTimes.push(bucket);
       } catch (_) {}
-      p.lastPrice = price;
+      p.snapshot = buildMarketDataSnapshot({
+        symbol: p.symbol,
+        timeframe: p.timeframe,
+        provider: p.provider,
+        providerSymbol: p.snapshot?.providerSymbol || null,
+        quoteBasis: p.snapshot?.quoteBasis || null,
+        closedCandles: p.bars,
+        formingCandle: { ...p.liveCandle, partial: p.liveCandle.partial !== false },
+        liveTick: { symbol: tick.symbol, price, receivedAtMs: Date.now() },
+      });
+      p.lastPrice = p.snapshot.latestPrice;
+      p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      p.statusEl.textContent = "LIVE";
+      p.statusEl.textContent = p.provider === "Binance" ? "LIVE · BIN" : "LIVE";
       p.statusEl.className = "mc-badge good";
-      p.freshness = "LIVE";
+      p.freshness = p.provider === "Binance" ? "BINANCE LIVE" : "LIVE";
       p.emptyEl.style.display = "none";
       renderPanelOverlays(p);
     }
@@ -619,6 +657,8 @@ export function createMultiChartManager({
       symbol: p.symbol,
       timeframe: p.timeframe,
       provider: p.provider,
+      providerSymbol: p.snapshot?.providerSymbol || p.symbol,
+      quoteBasis: p.snapshot?.quoteBasis || null,
       freshness: p.freshness,
       lastPrice: p.lastPrice,
       direction: p.analysis?.direction ?? "none",

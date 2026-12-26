@@ -143,6 +143,8 @@ export function buildMarketDataSnapshot({
   symbol,
   timeframe = "1m",
   provider = "Twelve Data",
+  providerSymbol = null,
+  quoteBasis = null,
   closedCandles = [],
   formingCandle = null,
   liveTick = null,
@@ -214,13 +216,17 @@ export function buildMarketDataSnapshot({
         : [...cleanClosed, { ...cleanForming }])
     : cleanClosed;
 
-  const snapshotId = `${symbol}|${timeframe}|${provider}|${lastClosed?.time ?? 0}|${cleanClosed.length}|${latestPrice ?? "na"}`;
+  const upperSym = String(symbol || "").toUpperCase();
+  const normProvider = String(provider || "unknown");
+  const snapshotId = `${upperSym}|${timeframe}|${normProvider}|${providerSymbol || upperSym}|${lastClosed?.time ?? 0}|${cleanClosed.length}|${latestPrice ?? "na"}`;
 
   return {
     snapshotId,
-    symbol: String(symbol || "").toUpperCase(),
+    symbol: upperSym,
     timeframe,
-    provider: String(provider || "unknown"),
+    provider: normProvider,
+    providerSymbol: providerSymbol ? String(providerSymbol) : upperSym,
+    quoteBasis: quoteBasis ? String(quoteBasis) : null,
     sourceStatus,
     isLive: sourceStatus === "live",
     isFresh: sourceStatus === "live" || sourceStatus === "fresh",
@@ -261,6 +267,14 @@ export function assertDataConsistency(chartSnapshot, analysisPayload) {
     if (norm(analysisProvider) !== norm(chartSnapshot.provider)) {
       reasons.push(`Provider mismatch: chart=${chartSnapshot.provider}, analysis=${analysisProvider}`);
     }
+  }
+  const analysisProviderSym = analysisPayload.analysis?.source_validation?.provider_symbol || analysisPayload.provider_symbol;
+  if (analysisProviderSym && chartSnapshot.providerSymbol && String(analysisProviderSym).toUpperCase() !== String(chartSnapshot.providerSymbol).toUpperCase()) {
+    reasons.push(`Quote/instrument mismatch: chart=${chartSnapshot.providerSymbol}, analysis=${analysisProviderSym}`);
+  }
+  const analysisQuoteBasis = analysisPayload.analysis?.source_validation?.quote_basis || analysisPayload.quote_basis;
+  if (analysisQuoteBasis && chartSnapshot.quoteBasis && String(analysisQuoteBasis).toLowerCase() !== String(chartSnapshot.quoteBasis).toLowerCase()) {
+    reasons.push(`Quote basis mismatch: chart=${chartSnapshot.quoteBasis}, analysis=${analysisQuoteBasis}`);
   }
   const tfPrice = analysisPayload.analysis?.timeframes?.[chartSnapshot.timeframe]?.lastClose;
   if (Number.isFinite(tfPrice) && Number.isFinite(chartSnapshot.lastClosedCandle?.close)) {
@@ -306,6 +320,8 @@ export function buildCompactAIContext(snapshot, extras = {}) {
         closed: false,
       } : null,
       price_source: snapshot.provider,
+      provider_symbol: snapshot.providerSymbol || snapshot.symbol,
+      quote_basis: snapshot.quoteBasis || null,
       feed_status: snapshot.sourceStatus,
       candle_age_seconds: snapshot.candleAgeSeconds,
       live_tick_age_seconds: snapshot.liveTickAgeSeconds,
@@ -352,5 +368,82 @@ export function buildCompactAIContext(snapshot, extras = {}) {
       "switch_symbol",
       "read_candle_data",
     ],
+  };
+}
+
+/**
+ * Package an authoritative, single-snapshot analysis payload derived directly
+ * from the active provider's normalized candles (e.g. Binance Vision crypto),
+ * ensuring chart, MTF analysis, AI prompt, drawings, and consistency checks
+ * all share identical source provenance, quote basis, and OHLC timestamps.
+ */
+export function buildSnapshotAnalysisPayload(snapshot, mtfAnalysis, tfClosedBars = {}) {
+  if (!snapshot || !mtfAnalysis) {
+    throw new Error("buildSnapshotAnalysisPayload requires both snapshot and mtfAnalysis.");
+  }
+  const ohlcCandles = {};
+  const technicalIndicators = {};
+  for (const [tf, bars] of Object.entries(tfClosedBars || {})) {
+    if (Array.isArray(bars) && bars.length) {
+      ohlcCandles[tf] = bars.slice(-60).map((b) => [b.time, b.open, b.high, b.low, b.close]);
+    }
+  }
+  for (const [tf, frame] of Object.entries(mtfAnalysis.timeframes || {})) {
+    if (frame?.indicators) technicalIndicators[tf] = frame.indicators;
+  }
+
+  return {
+    ok: true,
+    symbol: snapshot.symbol,
+    provider: snapshot.provider,
+    provider_symbol: snapshot.providerSymbol || snapshot.symbol,
+    quote_basis: snapshot.quoteBasis || null,
+    snapshot_id: snapshot.snapshotId,
+    decision: mtfAnalysis.decision || "NO_TRADE",
+    grade: mtfAnalysis.grade || "INVALID",
+    score: mtfAnalysis.score ?? 0,
+    data_quality: mtfAnalysis.data_quality || "partial",
+    analyst_response: mtfAnalysis.narrative || "",
+    ai_status: "snapshot_local",
+    execution_mode: "manual_only",
+    stale: false,
+    created_at: new Date().toISOString(),
+    analysis: {
+      snapshot_id: snapshot.snapshotId,
+      direction: mtfAnalysis.direction || "none",
+      market_bias: mtfAnalysis.market_bias || "neutral",
+      market_condition: mtfAnalysis.market_condition || null,
+      confidence: mtfAnalysis.confidence ?? null,
+      evidence_tier: mtfAnalysis.evidence_tier ?? null,
+      missing_timeframes: mtfAnalysis.missing_timeframes || [],
+      stale_timeframes: mtfAnalysis.stale_timeframes || [],
+      confluences: mtfAnalysis.confluences || [],
+      conflicts: mtfAnalysis.conflicts || [],
+      bullish_scenario: mtfAnalysis.bullish_scenario || null,
+      bearish_scenario: mtfAnalysis.bearish_scenario || null,
+      setup_candidate: mtfAnalysis.setup_candidate || null,
+      what_would_change: mtfAnalysis.what_would_change || null,
+      confirmations: {
+        ...(mtfAnalysis.confirmations || {}),
+        // No economic calendar feed is attached to browser-direct crypto analysis.
+        news_calendar_fresh: false,
+        high_impact_news_clear: false,
+      },
+      source_validation: {
+        provider: snapshot.provider,
+        provider_symbol: snapshot.providerSymbol || snapshot.symbol,
+        quote_basis: snapshot.quoteBasis || null,
+        snapshot_id: snapshot.snapshotId,
+        status: snapshot.sourceStatus,
+        fresh_for_reference_analysis: snapshot.isFresh,
+        trusted_for_trade_analysis: false,
+        note: snapshot.quoteBasis
+          ? `${snapshot.provider} ${snapshot.providerSymbol} (${snapshot.quoteBasis}). Economic calendar not attached to direct crypto feed.`
+          : `${snapshot.provider} ${snapshot.symbol}.`,
+      },
+      timeframes: mtfAnalysis.timeframes || {},
+      technical_indicators: technicalIndicators,
+      ohlc_candles: ohlcCandles,
+    },
   };
 }

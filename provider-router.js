@@ -21,6 +21,29 @@ export const BINANCE_VISION_REST = "https://data-api.binance.vision/api/v3";
 export const BINANCE_VISION_WS = "wss://data-stream.binance.vision/ws";
 export const OKX_PUBLIC_REST = "https://www.okx.com/api/v5/market";
 
+/**
+ * Explicit runtime wiring status of every adapter in this module.
+ * Prevents documentation or UI from claiming an adapter is live when it is not.
+ */
+export const PROVIDER_ADAPTER_STATUS = Object.freeze({
+  binance_vision: Object.freeze({
+    live: true,
+    role: "primary_crypto_browser_rest_and_ws",
+    assetClasses: ["crypto"],
+    corsBrowserDirect: true,
+    requiresApiKey: false,
+    quoteBasis: "USDT spot proxy",
+  }),
+  okx_public: Object.freeze({
+    live: false,
+    role: "unused_normalizer_adapter",
+    assetClasses: ["crypto"],
+    corsBrowserDirect: false,
+    requiresApiKey: false,
+    note: "normalizeOkxCandles() is implemented and unit-tested, but NOT wired into any live fetch path.",
+  }),
+});
+
 export const BINANCE_TIMEFRAME_MAP = {
   "1m": "1m",
   "5m": "5m",
