@@ -1525,6 +1525,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       : roundPrice(Math.max(entryHigh, pickTf.rangeHigh ?? entryHigh) + atr * 0.35, 6);
     const riskDist = Math.abs(entryMid - stopLoss);
     // Use only observed opposing liquidity / range levels as targets.
+    const targetIsLiquidity = bias === "buy" ? Boolean(nearestBsl) : Boolean(nearestSsl);
     const structuralTarget = bias === "buy" ? bullTarget : bearTarget;
     const tp1 = Number.isFinite(Number(structuralTarget)) ? roundPrice(Number(structuralTarget), 6) : null;
     const rr1 = tp1 ? computeRiskReward(bias, entryMid, stopLoss, tp1) : null;
@@ -1541,7 +1542,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
           ? `Below ${activeOb ? "bullish OB" : "range low"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`
           : `Above ${activeOb ? "bearish OB" : "range high"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`,
         targets: [
-          { label: "TP1", price: tp1, rr: rr1, reason: nearestBsl || nearestSsl ? "Nearest active opposing-side liquidity pool." : "Observed range boundary; not a guaranteed fill." },
+          { label: "TP1", price: tp1, rr: rr1, reason: targetIsLiquidity ? "Nearest active opposing-side liquidity pool." : "Observed range boundary; not a guaranteed fill." },
         ],
         riskReward: rr1,
         confirmationConditions: [
@@ -1559,7 +1560,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
 
   const tradePlan = setupCandidate ? constructStructuralTradePlan({
     direction: setupCandidate.direction, entry: setupCandidate.entryZone.mid, structuralInvalidation: setupCandidate.stopLoss,
-    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: nearestBsl || nearestSsl ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
+    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: targetIsLiquidity ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
     minimumNetRR: 1.5,
     maximumRiskPct: Number.isFinite(Number(options.maximumRiskPct)) ? Number(options.maximumRiskPct) : Number.POSITIVE_INFINITY,
   }) : { valid: false, status: "no_setup_candidate", reason: "No setup candidate passed the analysis gate." };
