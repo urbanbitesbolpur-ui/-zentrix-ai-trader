@@ -158,7 +158,8 @@ Deno.serve(async (req: Request) => {
     const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
     const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
     // fastFOREX is the explicitly selected primary XAUUSD reference feed.
-    const useFastForex = Boolean(fastForexToken) && symbol === "XAUUSD";
+    const useFastForex = symbol === "XAUUSD";
+    if (useFastForex && !fastForexToken) return reply({ error: "FASTFOREX_API_KEY_MISSING", note: "XAUUSD is configured to use fastFOREX only; no alternate provider will be substituted." }, 503);
     const useOanda = !useFastForex && Boolean(oandaToken) && isFxOrMetal;
     const providerName = useFastForex ? "fastFOREX" : useOanda ? "OANDA v20" : "Twelve Data";
     let apiKey: string | null = null;
