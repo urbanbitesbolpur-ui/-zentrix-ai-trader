@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {buildTradePlanDrawings} from "../drawing-engine.js";
+test("structural plan produces one chart risk box per target",()=>{const r=buildTradePlanDrawings({valid:true,direction:"long",entry:100,stopLoss:98,targets:[{price:104,grossRR:2,takeProfit:"TP1"},{price:106,grossRR:3,takeProfit:"TP2"}]},{startTime:10,endTime:20});assert.equal(r.length,2);assert.equal(r[1].takeProfit,106);assert.equal(r[0].type,"rr_box");});
+test("invalid plan and invalid time range produce no drawings",()=>{assert.deepEqual(buildTradePlanDrawings({valid:false}),[]);assert.deepEqual(buildTradePlanDrawings({valid:true,direction:"long",entry:100,stopLoss:98,targets:[{price:105}]},{startTime:20,endTime:10}),[]);});

@@ -578,3 +578,22 @@ export function renderOverlays({
 
   return { drawn, skipped, total, hitBoxes, renderedIds };
 }
+
+
+/**
+ * Convert a validated structural plan into independent chart RR boxes.
+ * One box per target keeps TP1/TP2/TP3 visible without hiding the shared stop.
+ */
+export function buildTradePlanDrawings(plan, { startTime, endTime, idPrefix = "zentrix-plan" } = {}) {
+  if (!plan?.valid || !["long", "short"].includes(plan.direction) || !Number.isFinite(Number(plan.entry)) || !Number.isFinite(Number(plan.stopLoss))) return [];
+  if (!Number.isFinite(Number(startTime)) || !Number.isFinite(Number(endTime)) || Number(endTime) <= Number(startTime)) return [];
+  return (Array.isArray(plan.targets) ? plan.targets : []).filter(t => Number.isFinite(Number(t.price))).map((target, index) => ({
+    id: `${idPrefix}-${index + 1}`, type: "rr_box", layer: "setup",
+    direction: plan.direction === "long" ? "buy" : "sell",
+    entry: Number(plan.entry), stopLoss: Number(plan.stopLoss), takeProfit: Number(target.price),
+    rr: Number.isFinite(Number(target.grossRR)) ? Number(target.grossRR) : null,
+    startTime: Number(startTime), endTime: Number(endTime),
+    label: target.takeProfit || `TP${index + 1}`,
+    source: "structural_trade_plan", provider: plan.provider || null,
+  }));
+}

@@ -136,7 +136,7 @@ export function evaluateSetupAgainstCandle(setup, candle, options = {}) {
   const nowIso = new Date(nowMs).toISOString();
 
   // Check expiry first
-  if (setup.expires_at && nowMs > Date.parse(setup.expires_at) && !["active", "target_reached"].includes(setup.status)) {
+  if (setup.expires_at && nowMs > Date.parse(setup.expires_at) && !["active", "target_reached", "target_1_reached", "target_2_reached"].includes(setup.status)) {
     return {
       changed: true,
       setup: transitionSetup(setup, "expired", "Setup expired before trigger was confirmed.", nowIso, "paused_stale_feed"),
