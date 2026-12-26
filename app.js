@@ -301,10 +301,10 @@ function scheduleLiveReconnect(symbol,generation){
 function connectLiveMarketStream(){
   if(!currentSession||!currentSession.access_token||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
-  if(activeChartProvider==="OANDA"){
+  if(activeChartProvider==="OANDA"||activeChartProvider==="fastFOREX"){
     closeLiveMarketStream(false);
-    $("feed-label").textContent=activeChartProvider==="OANDA"?"OANDA CANDLES · NO MIXED LIVE FEED":"OANDA GOLD FEED REQUIRED";
-    $("feed-detail").textContent="The selected OANDA candle feed does not use the Twelve Data tick stream. The candle clock follows the selected candle timestamps.";
+    $("feed-label").textContent=activeChartProvider==="fastFOREX"?"FASTFOREX GOLD · BID OHLC":"OANDA CANDLES · NO MIXED LIVE FEED";
+    $("feed-detail").textContent=activeChartProvider==="fastFOREX"?"XAUUSD chart uses fastFOREX Metals BID-based OHLC only. No Twelve Data or OANDA candles/ticks are mixed into this chart.":"The selected OANDA candle feed does not use the Twelve Data tick stream. The candle clock follows the selected candle timestamps.";
     return;
   }
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
@@ -670,7 +670,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(selectedSymbol()==="XAUUSD"?"fastFOREX BID candles":activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -679,10 +679,10 @@ async function loadChart(){
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
   const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
-  activeChartProvider=hasOanda?"OANDA":"Twelve Data";
-  if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
+  activeChartProvider=symbol==="XAUUSD"?"fastFOREX":hasOanda?"OANDA":"Twelve Data";
+  if(activeChartProvider!=="Twelve Data"&&liveMarketSocket)closeLiveMarketStream(false);
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
-  $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol;
+  $("chart-symbol").textContent=symbol==="XAUUSD"?"fastFOREX:XAUUSD":symbol;
   updateCandleClockProvider();
   const seen=new Set();
   const rows=providerRows.filter(r=>{
@@ -746,15 +746,15 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
-      const oandaSetupMissing=message==="OANDA_API_TOKEN_MISSING";
-      if(oandaSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent=oandaSetupMissing?"OANDA FEED NEEDS SETUP":"SYNC PAUSED";
-      $("feed-detail").textContent=oandaSetupMissing
-        ?"Gold is reserved for OANDA:XAUUSD. Add OANDA_API_TOKEN in Supabase Edge Function secrets; no Twelve Data candles or ticks will be substituted for the OANDA feed."
-        :"The configured market-data provider refresh failed. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain available with their original timestamps.";
-      if(reason==="manual")addMessage("assistant","DATA FEED",oandaSetupMissing
-        ?"OANDA:XAUUSD is ready for the OANDA feed adapter, but its server-side API token has not been added yet. Add OANDA_API_TOKEN in Supabase Edge Function secrets. Do not paste the token into this chat."
-        :"The configured market-data provider could not refresh. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
+      const fastForexSetupMissing=message==="FASTFOREX_API_KEY_MISSING";
+      if(fastForexSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
+      $("feed-label").textContent=fastForexSetupMissing?"FASTFOREX KEY NEEDS SETUP":"SYNC PAUSED";
+      $("feed-detail").textContent=fastForexSetupMissing
+        ?"Gold requires the server-side FASTFOREX_API_KEY secret. No other provider will be substituted for XAUUSD."
+        :"The configured market-data provider refresh failed. Refresh attempts are paused for 3 minutes: "+message+". Existing candles remain available with their original timestamps.";
+      if(reason==="manual")addMessage("assistant","DATA FEED",fastForexSetupMissing
+        ?"The fastFOREX key is not available to the server. Check the FASTFOREX_API_KEY secret in Supabase. Do not paste the key into chat."
+        :"The configured market-data provider could not refresh. Zentrix has paused further requests for 3 minutes. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
@@ -793,10 +793,10 @@ function restoreLiveStreamStatus(){
  return true;
 }
 async function loadFeedStatus(){
-  const providerName=activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
+  const providerName=activeChartProvider==="fastFOREX"?"fastFOREX":activeChartProvider==="OANDA"?"OANDA v20":"Twelve Data";
   let candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
     .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf);
-  candleQuery=providerName==="OANDA v20"?candleQuery.filter("raw_metadata->>provider_name","eq","OANDA"):candleQuery;
+  candleQuery=providerName==="OANDA v20"?candleQuery.filter("raw_metadata->>provider_name","eq","OANDA"):providerName==="fastFOREX"?candleQuery.filter("raw_metadata->>provider_name","eq","fastFOREX"):candleQuery;
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
     candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
