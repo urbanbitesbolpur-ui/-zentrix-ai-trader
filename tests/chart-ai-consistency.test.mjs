@@ -148,12 +148,12 @@ test("assertDataConsistency rejects Binance-vs-TwelveData, BTCUSDT-vs-BTC/USD, q
     closedCandles: closed,
   });
 
-  // Simulated legacy split-brain: Binance chart vs Twelve Data Supabase BTC/USD analysis
+  // Simulated legacy split-brain: Binance chart vs fastFOREX Supabase BTC/USD analysis
   const legacyTwelveDataPayload = {
     symbol: "BTCUSD",
     analysis: {
       source_validation: {
-        provider: "Twelve Data",
+        provider: "fastFOREX",
         provider_symbol: "BTC/USD",
         quote_basis: "spot FX/metal reference",
       },
