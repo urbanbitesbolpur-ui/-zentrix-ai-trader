@@ -269,12 +269,12 @@ Deno.serve(async (req: Request) => {
             const stamp = typeof candle.dtm === "number" ? (candle.dtm > 1e12 ? candle.dtm : candle.dtm * 1000) : Date.parse(String(candle.dtm ?? ""));
             if (Number.isFinite(stamp)) uniqueCandles.set(stamp, candle);
           }
-          const baseRows = [...uniqueCandles.entries()].map(([openTime, candle]) => {
+          const baseRows = [...uniqueCandles.entries()].flatMap(([openTime, candle]) => {
             const o = Number(candle.open ?? candle.o), h = Number(candle.high ?? candle.h), l = Number(candle.low ?? candle.l), close = Number(candle.close ?? candle.c);
             const closeTime = openTime + baseMs;
             const valid = [openTime, closeTime, o, h, l, close].every(Number.isFinite) && h >= Math.max(o, close, l) && l <= Math.min(o, close, h) && closeTime <= Date.now();
-            return valid ? { openTime, closeTime, o, h, l, c: close, timezone: "UTC · fastFOREX BID OHLC" } : null;
-          }).filter((row: any) => row !== null).sort((a: any, b: any) => a.openTime - b.openTime);
+            return valid ? [{ openTime, closeTime, o, h, l, c: close, timezone: "UTC · fastFOREX BID OHLC" }] : [];
+          }).sort((a, b) => a.openTime - b.openTime);
           if (baseTimeframe === f.timeframe) {
             normalized = baseRows;
           } else {
