@@ -6,6 +6,28 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+function safeContextStringify(value: unknown, maxLength = 18000): string {
+  // Defensive against cyclic objects, browser-library instances, and malformed client payloads.
+  const seen = new WeakSet<object>();
+  try {
+    const encoded = JSON.stringify(value, (_key, item) => {
+      if (item && typeof item === "object") {
+        if (seen.has(item)) return "[Circular]";
+        seen.add(item);
+        if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null) {
+          return "[NonPlainObject]";
+        }
+      }
+      if (typeof item === "string") return item.slice(0, 1000);
+      return item;
+    });
+    return typeof encoded === "string" ? encoded.slice(0, maxLength) : "";
+  } catch (error) {
+    console.warn("Chart context serialization safely skipped", String(error).slice(0, 160));
+    return "";
+  }
+}
+
 function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -458,7 +480,7 @@ Deno.serve(async (req: Request) => {
 
     if (body?.mode === "conversation_stream") {
       const chartContext = body?.chart_context && typeof body.chart_context === "object"
-        ? JSON.stringify(body.chart_context).slice(0, 18000)
+        ? safeContextStringify(body.chart_context, 18000)
         : "";
       const conversationSystem = "You are Zentrix, a helpful, natural conversational assistant inside a chart-aware trading workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, treat it as the current stored analysis for that symbol and use it to answer follow-up questions. Use the chart object to answer which chart and timeframe are open and state its last displayed candle close as the chart price, clearly label its candle timestamp and feed status, and do not call that a live quote unless a fresh tick is confirmed. Never invent prices, candles, news, order flow, broker positions, or signals. If no chart context is supplied, do not pretend to see a chart. For a fresh market scan, the app must call the deterministic market-analysis engine; do not fabricate a scan. Keep replies concise, use short headings or bullets when useful, and never add execution-status boilerplate. Never claim to place trades or monitor continuously.";
       const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT (prior engine result; not a live quote):\n" + chartContext : "");
@@ -471,7 +493,7 @@ Deno.serve(async (req: Request) => {
       const provider = "openrouter";
       try {
         const chartContext = body?.chart_context && typeof body.chart_context === "object"
-          ? JSON.stringify(body.chart_context).slice(0, 18000)
+          ? safeContextStringify(body.chart_context, 18000)
           : "";
         const conversationSystem = "You are Zentrix, a helpful, natural conversational assistant inside a chart-aware trading workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, treat it as the current stored analysis for that symbol and use it to answer follow-up questions such as 'what?', 'why?', 'explain that', or questions about marked structures. Use the chart object to answer which chart and timeframe are open and state its last displayed candle close as the chart price, clearly label its candle timestamp and feed status, and do not call that a live quote unless a fresh tick is confirmed. Never invent prices, candles, news, order flow, broker positions, or signals. If no chart context is supplied, do not pretend to see a chart. For a fresh market scan, the app must call the deterministic market-analysis engine; do not fabricate a scan. Keep replies concise, use short headings or bullets when useful, and never add execution-status boilerplate. Never claim to place trades or monitor continuously.";
         const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT (prior engine result; not a live quote):\n" + chartContext : "");
