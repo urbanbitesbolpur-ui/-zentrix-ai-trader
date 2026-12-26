@@ -32,6 +32,11 @@ import {
   classifyUserIntent,
   executeChartAction,
 } from "./chart-actions.js";
+import {
+  resolveProviderRoute,
+  fetchBinanceCandles,
+  buildBinanceKlineStreamUrl,
+} from "./provider-router.js";
 
 const $ = id => document.getElementById(id);
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -400,6 +405,68 @@ function scheduleLiveReconnect(symbol,generation){
 async function connectLiveMarketStream(){
   if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
+  const route=resolveProviderRoute(symbol);
+  if(route?.browserDirectWs&&route.primaryProvider==="Binance"){
+    const wsUrl=buildBinanceKlineStreamUrl(symbol,activeTf);
+    const streamKey=symbol+"|"+activeTf;
+    if(liveMarketSocket&&liveStreamSymbol===streamKey&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
+    closeLiveMarketStream(false);
+    const generation=liveStreamGeneration;
+    liveStreamSymbol=streamKey;liveCandle=null;liveStreamConnectedAtMs=0;
+    try{
+      const ws=new WebSocket(wsUrl);liveMarketSocket=ws;
+      $("feed-label").textContent="CONNECTING BINANCE PUBLIC STREAM";
+      $("feed-detail").textContent="Connecting directly to public Binance Vision kline stream ("+route.providerSymbols.binance+" "+activeTf+"). Zero API keys required; USDT spot proxy.";
+      ws.onopen=()=>{
+        if(generation!==liveStreamGeneration)return;
+        liveReconnectAttempt=0;liveStreamConnectedAtMs=Date.now();
+        $("feed-label").textContent="LIVE · BINANCE PUBLIC SPOT";
+        $("feed-pill").textContent="LIVE · BINANCE";$("feed-pill").className="pill good";
+      };
+      ws.onmessage=event=>{
+        if(generation!==liveStreamGeneration||symbol!==selectedSymbol())return;
+        let msg;try{msg=JSON.parse(event.data);}catch(_){return;}
+        const k=msg?.k;if(!k)return;
+        const barTime=Math.floor(Number(k.t)/1000);
+        const o=Number(k.o),h=Number(k.h),l=Number(k.l),c=Number(k.c);
+        if(![barTime,o,h,l,c].every(Number.isFinite)||h<Math.max(o,c,l)||l>Math.min(o,c,h))return;
+        liveLastTickAt=Date.now();liveServerOffsetMs=0;
+        const isClosed=k.x===true;
+        const bar={time:barTime,open:o,high:h,low:l,close:c,closed:isClosed};
+        if(isClosed){
+          if(!currentBars.length||barTime>currentBars[currentBars.length-1].time)currentBars.push(bar);
+          else if(currentBars[currentBars.length-1].time===barTime)currentBars[currentBars.length-1]=bar;
+          liveCandle=null;
+          mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
+          runLocalAnalysisForActiveChart(false);
+        }else{
+          liveCandle={...bar,partial:false};
+        }
+        try{
+          candleSeries?.update({time:bar.time,open:bar.open,high:bar.high,low:bar.low,close:bar.close});
+          if(!barTimes.length||barTime>barTimes[barTimes.length-1])barTimes.push(barTime);
+        }catch(_){}
+        activeSnapshot=buildMarketDataSnapshot({
+          symbol,timeframe:activeTf,provider:"Binance",
+          closedCandles:currentBars,formingCandle:liveCandle,
+          liveTick:{symbol,price:c,receivedAtMs:liveLastTickAt},
+        });
+        $("chart-empty").style.display="none";chartHasData=true;
+        $("chart-price").textContent=c.toLocaleString("en-US",{maximumFractionDigits:6});
+        $("chart-time").textContent=(isClosed?"BINANCE CLOSED CANDLE":"BINANCE LIVE KLINE")+" · "+new Date(Number(msg.E||Date.now())).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+        $("feed-detail").textContent="Binance Public Vision · "+route.providerSymbols.binance+" "+activeTf+" · "+(isClosed?"candle closed":"forming candle")+" · USDT spot proxy (no API key required).";
+        evaluateTrackedSetups(symbol,bar,true);
+        if(multiChart?.isActive())multiChart.applyTick({symbol,price:c,timestamp:msg.E||Date.now()});
+        updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();drawChartOverlays();
+      };
+      ws.onerror=()=>{if(generation===liveStreamGeneration)$("feed-label").textContent="BINANCE STREAM ERROR";};
+      ws.onclose=()=>{if(generation!==liveStreamGeneration)return;liveMarketSocket=null;liveCandle=null;scheduleLiveReconnect(symbol,generation);};
+    }catch(error){
+      $("feed-label").textContent="BINANCE STREAM UNAVAILABLE";
+      $("feed-detail").textContent=String(error?.message||error);
+    }
+    return;
+  }
   if(activeChartProvider==="OANDA"){
     closeLiveMarketStream(false);
     $("feed-label").textContent="OANDA CANDLES · NO MIXED LIVE FEED";
@@ -879,9 +946,51 @@ async function loadChart(){
   if(!currentSession)return;
   const reqGen=++chartLoadGeneration;
   const symbol=selectedSymbol(),tf=activeTf;
+  const route=resolveProviderRoute(symbol);
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+    $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
+    $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
+    if(!chartHasData)setChartMessage("Loading "+esc(route.providerSymbols.binance)+" "+esc(tf)+" from Binance Public Vision…");
+    try{
+      const binRes=await fetchBinanceCandles(symbol,tf,350);
+      if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
+      if(binRes.ok){
+        activeChartProvider="Binance";
+        activeSnapshot=buildMarketDataSnapshot({
+          symbol,timeframe:tf,provider:"Binance",
+          closedCandles:binRes.closedCandles,
+          formingCandle:binRes.formingCandle,
+          liveTick:binRes.formingCandle?{symbol,price:binRes.formingCandle.close,receivedAtMs:Date.now()}:null,
+          rejectedCount:binRes.rejected,
+        });
+        const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+        candleSeries.setData(series);
+        barTimes=series.map(b=>b.time);
+        currentBars=activeSnapshot.closedCandles;
+        liveCandle=binRes.formingCandle;
+        mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
+        runLocalAnalysisForActiveChart(false);
+        if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
+        chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;
+        $("chart-symbol").textContent=symbol+" · "+binRes.providerSymbol;
+        $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+        $("chart-time").textContent="BINANCE "+(binRes.formingCandle?"LIVE KLINE":"CLOSED CANDLE")+" · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+        $("chart-empty").style.display="none";
+        $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
+        $("feed-pill").textContent="BINANCE · PUBLIC SPOT";$("feed-pill").className="pill good";
+        $("feed-label").textContent="BINANCE PUBLIC VISION · NO KEY";
+        $("feed-detail").textContent=route.note+" Historical candles and live kline WebSocket both come from Binance Public Vision (zero Twelve Data credits used).";
+        updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
+        evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
+        updateAIContextPill();
+        connectLiveMarketStream();
+        return;
+      }
+    }catch(_){}
+  }
   $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")

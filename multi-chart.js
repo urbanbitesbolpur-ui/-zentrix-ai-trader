@@ -16,6 +16,7 @@ import {
   formatPrice,
 } from "./analysis-engine.js";
 import { validateClosedCandles, buildMarketDataSnapshot } from "./market-data-contract.js";
+import { resolveProviderRoute, fetchBinanceCandles } from "./provider-router.js";
 import { renderOverlays, DEFAULT_ENABLED_LAYERS } from "./drawing-engine.js";
 
 const DEFAULT_PANEL_TFS = ["15m", "1h", "4h", "1d"];
@@ -375,6 +376,38 @@ export function createMultiChartManager({
     panel.statusEl.className = "mc-badge muted";
 
     try {
+      const route = resolveProviderRoute(reqSymbol);
+      if (route?.browserDirectRest && route.primaryProvider === "Binance") {
+        const binRes = await fetchBinanceCandles(reqSymbol, reqTf, 250);
+        if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
+        if (binRes.ok) {
+          panel.provider = "Binance";
+          const snapshot = buildMarketDataSnapshot({
+            symbol: reqSymbol,
+            timeframe: reqTf,
+            provider: "Binance",
+            closedCandles: binRes.closedCandles,
+            formingCandle: binRes.formingCandle,
+            rejectedCount: binRes.rejected,
+          });
+          panel.snapshot = snapshot;
+          panel.bars = snapshot.closedCandles;
+          panel.barTimes = snapshot.chartCandles.map((b) => b.time);
+          panel.series.setData(snapshot.chartCandles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+          panel.chart.timeScale().fitContent();
+          panel.emptyEl.style.display = "none";
+          panel.lastPrice = snapshot.latestPrice;
+          panel.lastTime = snapshot.latestCandleTime;
+          panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
+          panel.freshness = "BINANCE " + snapshot.sourceStatus.toUpperCase();
+          panel.statusEl.textContent = "BINANCE";
+          panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : "warn");
+          panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
+          renderPanelOverlays(panel);
+          if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
+          return;
+        }
+      }
       const { data, error } = await supabase
         .from("market_data")
         .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
