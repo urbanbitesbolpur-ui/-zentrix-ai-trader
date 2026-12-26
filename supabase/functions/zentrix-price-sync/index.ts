@@ -3,7 +3,7 @@ import {
   normalizeFastForexOhlc,
   aggregateFastForexCandles,
   fastForexFetchPlan,
-} from "../_shared/fastforex-adapter.js";
+} from "./fastforex-adapter.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
