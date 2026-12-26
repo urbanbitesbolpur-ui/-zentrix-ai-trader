@@ -14,7 +14,7 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 ## Live data status (checked 26 December 2026)
 - Twelve Data is marked connected in Supabase; display rights and exact symbol coverage remain subject to the user's provider plan.
 - The economic calendar provider is marked connected, but its terms-verification flag is still false. Calendar freshness alone must not be treated as proof of licensing or complete coverage.
-- The database currently contains 11,717 stored candle records across 9 symbols and 31 symbol/timeframe combinations. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
+- The latest inspected Supabase snapshot (26 December 2026) contains 12,777 stored candle records and 632 news-event rows. Coverage is partial; counts change as synchronization runs. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
 - OANDA v20 and MT5 broker feeds are not configured. They are not required for the current analysis-only product scope.
 
 ## Important limitations
