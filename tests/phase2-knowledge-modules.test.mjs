@@ -5,6 +5,7 @@ import {
   classifyVolumeAuction, classifyUtcSession, inferWyckoffContext,
   detectHarmonicCandidates, buildKnowledgeContext,
 } from "../knowledge-modules.js";
+import { analyzeTimeframe } from "../analysis-engine.js";
 
 function swingSequence() {
   const points = [
@@ -85,4 +86,14 @@ test("knowledge context exposes modules and explicit unavailable data", () => {
   assert.ok(result.wyckoff);
   assert.ok(result.harmonicPatterns);
   assert.ok(result.unavailableData.includes("order_book_depth"));
+});
+
+test("analyzeTimeframe attaches market knowledge to its returned frame", () => {
+  const result = analyzeTimeframe(bars, "1m", { skipFreshness: true });
+  assert.equal(result.status, "ok");
+  assert.equal(result.knowledge.version, "0.1.0");
+  assert.equal(result.knowledge.validationStatus, "heuristic_unvalidated");
+  assert.ok(result.knowledge.fibonacci);
+  assert.ok(result.knowledge.mergedZones);
+  assert.ok(result.knowledge.volumeAuction);
 });
