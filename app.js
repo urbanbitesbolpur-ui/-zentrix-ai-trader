@@ -1141,9 +1141,19 @@ async function runAnalysis(prompt){
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
        setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
        wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
-       const synced=await syncMarket(symbol,"analysis",requiredFrames);
-       if(!synced){wait.querySelector(".message-body").textContent="Fresh data could not be confirmed across all required timeframes. Analysis stopped safely; no stale-timeframe trade decision was generated.";return;}
-       wait.querySelector(".message-body").textContent=synced.cached?"All required timeframe candles were already fresh.":"The requested timeframe refresh completed.";
+       // Refresh one timeframe at a time. A seven-timeframe batch can overload
+       // free-tier providers and fail as a whole even when most candle sets are valid.
+       const syncResults=[];
+       for(const tf of requiredFrames){
+         setAnalysisStage("Refreshing "+tf+" candles for "+symbol+"…",true);
+         const result=await syncMarket(symbol,"analysis",[tf]);
+         if(!result){
+           wait.querySelector(".message-body").textContent="Market data refresh failed at "+tf+". No stale candle data was used and no trade decision was generated. Check the provider status above, then refresh this timeframe and retry.";
+           return;
+         }
+         syncResults.push(result);
+       }
+       wait.querySelector(".message-body").textContent=syncResults.every(x=>x.cached)?"All required timeframe candles were already fresh.":"All seven timeframe refreshes completed successfully.";
        await loadChart();await loadFeedStatus();
      }
     setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");
