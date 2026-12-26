@@ -382,7 +382,7 @@ Deno.serve(async (req: Request) => {
     }
 
     await admin.from("data_sources").update({
-      status: "connected", access_mode: useFastForex ? "api" : useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
+      status: "connected", access_mode: useFastForex ? "paid" : useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
     return reply({ ok: true, provider: providerName, symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useFastForex ? "fastFOREX XAUUSD BID-based Metals OHLC; derived intervals use complete consecutive source candles only. No OANDA or Twelve Data fallback for gold." : useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker bid, ask or spread." });
