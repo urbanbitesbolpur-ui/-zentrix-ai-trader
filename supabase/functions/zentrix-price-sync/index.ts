@@ -192,7 +192,7 @@ Deno.serve(async (req: Request) => {
     // Shared cooldown protects the provider allowance across tabs and devices.
     const nowMs = Date.now();
     const lastErrorMs = source.last_error_at ? Date.parse(source.last_error_at) : 0;
-    const recentRateLimit = !useOanda && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
+    const recentRateLimit = !useOanda && !useFastForex && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
     if (recentRateLimit && Number.isFinite(lastErrorMs) && nowMs - lastErrorMs < 180_000) {
       const retryAfter = Math.max(1, Math.ceil((180_000 - (nowMs - lastErrorMs)) / 1000));
       return reply({ ok: false, error: "Twelve Data rate limit cooldown", retry_after_seconds: retryAfter, note: "No provider request was sent. Existing candles are unchanged." }, 429);
