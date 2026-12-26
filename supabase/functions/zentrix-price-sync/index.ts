@@ -1,4 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  normalizeFastForexOhlc,
+  aggregateFastForexCandles,
+  fastForexFetchPlan,
+} from "../_shared/fastforex-adapter.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -38,12 +43,7 @@ const symbols: Record<string, string> = {
   "CADCHF": "CAD/CHF",
   "CHFJPY": "CHF/JPY",
   "XAUUSD": "XAU/USD",
-  "XAGUSD": "XAG/USD",
-  "BTCUSD": "BTC/USD",
-  "ETHUSD": "ETH/USD",
-  "QQQ": "QQQ",
-  "SPY": "SPY",
-  "DIA": "DIA"
+  "XAGUSD": "XAG/USD"
 };
 const frames = [
   { interval: "1min", timeframe: "1m", ms: 60_000, size: 350 },
@@ -60,47 +60,74 @@ const candleFreshnessMs: Record<string, number> = {
   "1d": 259_200_000,
 };
 
-// Raised when our own credit limiter says no. It is not a provider failure.
-class CreditLimit extends Error {
-  constructor(public retryAfter: number) { super("Twelve Data credit limit reached"); }
-}
-
-async function reserveCredit(admin: any, deadline: number) {
-  while (true) {
-    const { data: wait, error } = await admin.rpc("reserve_twelve_data_credit");
-    if (error || typeof wait !== "number") throw new Error("Credit limiter unavailable");
-    if (wait === 0) return;
-    if (wait < 0 || Date.now() + wait * 1000 > deadline) throw new CreditLimit(wait);
-    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+function parseProviderTime(value: unknown): number {
+  if (typeof value === "number" || /^\\d{10,13}$/.test(String(value ?? ""))) {
+    const n = Number(value);
+    return n < 1e12 ? n * 1000 : n;
   }
+  return Date.parse(String(value ?? ""));
 }
 
-
-function localDateTimeToUtc(value: string, timeZone: string): number {
-  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(value);
-  if (!match) return NaN;
-  const [, y, mo, d, h = "00", mi = "00", sec = "00"] = match;
-  const wallClock = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec));
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-  });
-  const offsetAt = (instant: number) => {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant))
-      .filter(part => part.type !== "literal").map(part => [part.type, part.value]));
-    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
-      Number(parts.hour), Number(parts.minute), Number(parts.second)) - instant;
-  };
-  let utc = wallClock - offsetAt(wallClock);
-  utc = wallClock - offsetAt(utc);
-  return utc;
+async function fetchFastForexSeries(
+  symbol: string,
+  timeframe: "1m" | "1h" | "1d",
+  interval: "PT1M" | "PT1H" | "P1D",
+  count: number,
+  apiKey: string,
+): Promise<any[]> {
+  const isMetal = symbol.startsWith("XAU") || symbol.startsWith("XAG");
+  const endpoint = isMetal
+    ? "https://api.fastforex.io/metals/ohlc/time-series"
+    : "https://api.fastforex.io/fx/ohlc/time-series";
+  const collected: any[] = [];
+  let endMs = Date.now();
+  const maxCalls = Math.ceil(count / 100) + 1;
+  for (let call = 0; call < maxCalls && collected.length < count; call++) {
+    const remaining = count - collected.length;
+    const params = new URLSearchParams({
+      [isMetal ? "instrument" : "pair"]: symbol,
+      interval,
+      limit: String(Math.min(100, remaining)),
+      dtmfmt: "ISO",
+      end: new Date(endMs).toISOString(),
+    });
+    const response = await fetch(endpoint + "?" + params.toString(), {
+      headers: { "X-API-Key": apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    const payload = await response.json();
+    if (!response.ok || !Array.isArray(payload?.results)) {
+      const reason = response.status === 401 ? "API key rejected"
+        : response.status === 403 ? "plan does not include this OHLC endpoint"
+        : "provider request failed";
+      throw new Error("fastFOREX " + reason + " (HTTP " + response.status + ").");
+    }
+    const rawRows = payload.results;
+    if (!rawRows.length) break;
+    const normalized = normalizeFastForexOhlc(payload, timeframe).candles;
+    collected.push(...normalized);
+    const timestamps = rawRows.map((row: any) => parseProviderTime(row?.dtm ?? row?.tsp)).filter(Number.isFinite);
+    if (!timestamps.length) break;
+    const oldest = Math.min(...timestamps);
+    if (oldest >= endMs) break;
+    endMs = oldest - 1;
+    if (rawRows.length < Math.min(100, remaining)) break;
+  }
+  const unique = new Map<number, any>();
+  for (const row of collected) unique.set(row.openTime, row);
+  return [...unique.values()].sort((a, b) => a.openTime - b.openTime).slice(-count);
 }
-function nextLocalCalendarDay(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(value);
-  if (!match) throw new Error("Provider returned an unsupported daily candle timestamp");
-  const [, y, mo, d, h = "00", mi = "00", sec = "00"] = match;
-  const next = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d) + 1, Number(h), Number(mi), Number(sec)));
-  return next.toISOString().slice(0, 10) + " " + next.toISOString().slice(11, 19);
+
+function fastForexRowsForTimeframe(
+  timeframe: string,
+  bases: { minute: any[]; hour: any[]; day: any[] },
+): any[] {
+  if (timeframe === "1m") return bases.minute;
+  if (timeframe === "1h") return bases.hour;
+  if (timeframe === "1d") return bases.day;
+  if (["5m", "15m", "30m"].includes(timeframe)) return aggregateFastForexCandles(bases.minute, timeframe);
+  if (timeframe === "4h") return aggregateFastForexCandles(bases.hour, timeframe);
+  return [];
 }
 
 Deno.serve(async (req: Request) => {
@@ -155,9 +182,9 @@ Deno.serve(async (req: Request) => {
 
     const oandaToken = String(Deno.env.get("OANDA_API_TOKEN") ?? "").trim();
     const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
-    const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
+    const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && Boolean(providerSymbol);
     const useOanda = Boolean(oandaToken) && isFxOrMetal;
-    const providerName = useOanda ? "OANDA v20" : "Twelve Data";
+    const providerName = useOanda ? "OANDA v20" : "fastFOREX";
     let apiKey: string | null = null;
     let oandaAccountId: string | null = null;
     if (useOanda) {
@@ -174,9 +201,8 @@ Deno.serve(async (req: Request) => {
         throw new Error("OANDA_ACCOUNT_ID does not match an account authorized by this token.");
       }
     } else {
-      const { data, error } = await admin.rpc("get_twelve_data_key");
-      if (error || !data) return reply({ error: "Twelve Data price feed is not configured" }, 503);
-      apiKey = String(data);
+      apiKey = String(Deno.env.get("FASTFOREX_API_KEY") ?? "").trim();
+      if (!apiKey) return reply({ error: "fastFOREX price feed is not configured. Add FASTFOREX_API_KEY to Edge Function Secrets." }, 503);
     }
 
     const { data: source, error: sourceError } = await admin.from("data_sources")
@@ -184,14 +210,7 @@ Deno.serve(async (req: Request) => {
       .eq("provider", providerName).eq("data_category", "price").single();
     if (sourceError || !source) throw new Error(providerName + " source record not found");
 
-    // Shared cooldown protects the provider allowance across tabs and devices.
     const nowMs = Date.now();
-    const lastErrorMs = source.last_error_at ? Date.parse(source.last_error_at) : 0;
-    const recentRateLimit = !useOanda && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
-    if (recentRateLimit && Number.isFinite(lastErrorMs) && nowMs - lastErrorMs < 180_000) {
-      const retryAfter = Math.max(1, Math.ceil((180_000 - (nowMs - lastErrorMs)) / 1000));
-      return reply({ ok: false, error: "Twelve Data rate limit cooldown", retry_after_seconds: retryAfter, note: "No provider request was sent. Existing candles are unchanged." }, 429);
-    }
     // Cache per symbol AND timeframe. Provider-wide last_success_at is not enough:
     // another symbol may have refreshed the provider record without refreshing this market.
     const cacheChecks = await Promise.all(selectedFrames.map(async (frame) => {
@@ -211,16 +230,28 @@ Deno.serve(async (req: Request) => {
       return reply({
         ok: true, cached: true, symbol, timeframe: requestedTimeframe ?? null,
         timeframes: selectedFrames.map(f => f.timeframe),
+        provider: useOanda ? "OANDA" : "fastFOREX",
         note: "Fresh, valid, closed candles already exist for this exact market and requested timeframe set."
       });
     }
+    const staleFrames = selectedFrames.filter(frame => !cacheChecks.find(check => check.timeframe === frame.timeframe)?.fresh);
 
     const stored: Record<string, number> = {};
     let oneMinuteRows: any[] = [];
-    // The scheduled scan has a short timeout, so it waits less than a person does.
-    const creditDeadline = Date.now() + (isCron ? 10_000 : 65_000);
     try {
-      const settled = await Promise.allSettled(selectedFrames.map(async (f) => {
+      const bases = { minute: [] as any[], hour: [] as any[], day: [] as any[] };
+      if (!useOanda) {
+        const plan = fastForexFetchPlan(staleFrames.map(frame => frame.timeframe));
+        const [minute, hour, day] = await Promise.all([
+          plan.minute ? fetchFastForexSeries(symbol, "1m", "PT1M", plan.minute, apiKey!) : Promise.resolve([]),
+          plan.hour ? fetchFastForexSeries(symbol, "1h", "PT1H", plan.hour, apiKey!) : Promise.resolve([]),
+          plan.day ? fetchFastForexSeries(symbol, "1d", "P1D", plan.day, apiKey!) : Promise.resolve([]),
+        ]);
+        bases.minute = minute;
+        bases.hour = hour;
+        bases.day = day;
+      }
+      const settled = await Promise.allSettled(staleFrames.map(async (f) => {
         let normalized: Array<{ openTime: number; closeTime: number; o: number; h: number; l: number; c: number; volume?: number; timezone?: string }> = [];
         if (useOanda) {
           const instrument = symbol.slice(0, 3) + "_" + symbol.slice(3);
@@ -247,29 +278,10 @@ Deno.serve(async (req: Request) => {
             return { openTime, closeTime, o, h, l, c, volume: Number(candle.volume) || 0, timezone: "UTC · OANDA daily alignment 17:00 America/New_York" };
           }).filter((row: any) => row && row.closeTime <= Date.now());
         } else {
-          const q = new URLSearchParams({
-            symbol: providerSymbol, interval: f.interval, outputsize: String(f.size + 1), timezone: "UTC", apikey: String(apiKey),
-          });
-          await reserveCredit(admin, creditDeadline);
-          const res = await fetch(`https://api.twelvedata.com/time_series?${q}`, { signal: AbortSignal.timeout(12000) });
-          const payload = await res.json();
-          if (!res.ok || payload.status === "error" || !Array.isArray(payload.values)) {
-            throw new Error(`Provider error (${f.timeframe}): ${String(payload.message ?? res.status).slice(0, 200)}`);
+          normalized = fastForexRowsForTimeframe(f.timeframe, bases);
+          if (normalized.length < 60) {
+            throw new Error("fastFOREX returned only " + normalized.length + " complete " + f.timeframe + " candles; at least 60 are required.");
           }
-          const now = Date.now();
-          const exchangeTimezone = String(payload.meta?.exchange_timezone ?? payload.meta?.timezone ?? "");
-          const isUsEtfProxy = ["QQQ", "SPY", "DIA"].includes(symbol);
-          normalized = payload.values.map((v: Record<string, string>) => {
-            const openTime = f.timeframe === "1d" && isUsEtfProxy
-              ? (exchangeTimezone ? localDateTimeToUtc(v.datetime, exchangeTimezone) : NaN)
-              : Date.parse(v.datetime.replace(" ", "T") + "Z");
-            const closeTime = f.timeframe === "1d" && isUsEtfProxy
-              ? (exchangeTimezone ? localDateTimeToUtc(nextLocalCalendarDay(v.datetime), exchangeTimezone) : NaN)
-              : openTime + f.ms;
-            const o = Number(v.open), h = Number(v.high), l = Number(v.low), c = Number(v.close);
-            const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h);
-            return { ok, closeTime, openTime, o, h, l, c, timezone: exchangeTimezone || "UTC" };
-          }).filter((row: any) => row.ok && row.closeTime <= now);
         }
         const rows = normalized.map((row) => ({
           instrument_symbol: symbol, source_id: source.id, timeframe: f.timeframe,
@@ -278,11 +290,11 @@ Deno.serve(async (req: Request) => {
           tick_volume: row.volume ?? null,
           is_delayed: false, quality_status: "valid",
           raw_metadata: {
-            provider_name: useOanda ? "OANDA" : "Twelve Data",
-            provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
+            provider_name: useOanda ? "OANDA" : "fastFOREX",
+            provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : symbol,
             provider_timezone: row.timezone || "UTC",
             candle_open: new Date(row.openTime).toISOString(), closed_candle: true,
-            ...(useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : {}),
+            ...(useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : { price_component: "bid" }),
           },
         }));
         const { error } = await admin.from("market_data")
@@ -317,7 +329,7 @@ Deno.serve(async (req: Request) => {
               close_price: group[group.length - 1].close_price,
               last_price: group[group.length - 1].close_price,
               is_delayed: false, quality_status: "valid",
-              raw_metadata: { provider_name: useOanda ? "OANDA" : "Twelve Data", provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol, derived_from: providerName + " 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
+              raw_metadata: { provider_name: useOanda ? "OANDA" : "fastFOREX", provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : symbol, derived_from: providerName + " 1m closed candles", candle_open: new Date(bucket).toISOString(), closed_candle: true, constituent_count: expectedCount },
             }];
           });
         };
@@ -331,23 +343,20 @@ Deno.serve(async (req: Request) => {
         }
       }
     } catch (inner) {
-      if (inner instanceof CreditLimit) throw inner;
       await admin.from("data_sources").update({
         status: "error", last_error_at: new Date().toISOString(), last_error_summary: String(inner).slice(0, 300),
       }).eq("id", source.id);
       throw inner;
     }
 
-    await admin.from("data_sources").update({
-      status: "connected", access_mode: useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
-    }).eq("id", source.id);
+    const sourceUpdate: Record<string, unknown> = {
+      status: "connected", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
+    };
+    if (useOanda) sourceUpdate.access_mode = "broker_terminal";
+    await admin.from("data_sources").update(sourceUpdate).eq("id", source.id);
 
-    return reply({ ok: true, provider: useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
+    return reply({ ok: true, provider: useOanda ? "OANDA" : "fastFOREX", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "fastFOREX OHLC candles are BID reference prices, not broker execution prices." });
   } catch (error) {
-    if (error instanceof CreditLimit) {
-      const daily = error.retryAfter < 0;
-      return reply({ ok: false, error: daily ? "Today's free Twelve Data allowance is used up" : "Free data limit reached, try again shortly", retry_after_seconds: daily ? null : error.retryAfter, note: "No extra provider request was sent." }, 429);
-    }
     console.error("Zentrix price sync failed", error);
     return reply({ error: "Price sync failed" }, 502);
   }
