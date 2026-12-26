@@ -1062,6 +1062,8 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const srZones = detectSupportResistance(bars, pivots, atrValue);
   const trendlines = detectTrendlines(pivots);
   const breakoutRetest = detectBreakoutRetest(bars, srZones);
+  const impulse = inferDirectionalImpulse(bars, indicators);
+  const resolvedTrendState = structureInfo.trendState !== "unknown" ? structureInfo.trendState : impulse.direction;
   const marketCondition = classifyMarketCondition(
     resolvedTrendState,
     indicators.volatility?.adx14 ?? null,
@@ -1086,8 +1088,6 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   // Wick sweeps are contextual evidence, not standalone directional triggers.
   let direction = "none";
-  const impulse = inferDirectionalImpulse(bars, indicators);
-  const resolvedTrendState = structureInfo.trendState !== "unknown" ? structureInfo.trendState : impulse.direction;
   if (bullishMss || bullishBos) direction = "buy";
   else if (bearishMss || bearishBos) direction = "sell";
   else if (resolvedTrendState === "bullish") direction = "buy";
