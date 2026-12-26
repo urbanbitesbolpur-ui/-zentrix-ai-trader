@@ -653,3 +653,6 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
  .premium-model-picker{min-height:36px;padding:4px 9px}.premium-model-picker>span{font-size:7px}.chart-foot{font-size:7px}
 }
 @media(max-width:380px){.chart-panel{min-height:325px}.analyst-panel{min-height:420px}.analyst-heading .pill{max-width:125px;overflow:hidden;text-overflow:ellipsis}.chat-history-bar .button{padding:0 6px}}
+
+/* Analysis journal: compact cards in the existing ZENTRIX visual language. */
+.signal-journal{margin-top:16px;padding:18px}.journal-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.journal-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.journal-item{padding:12px;border:1px solid var(--line,#314737);border-radius:12px;background:var(--panel2,#101912)}.journal-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.journal-item-head strong{font-size:12px}.journal-item-head small,.journal-item p{font-size:10px;color:var(--muted,#91a197);line-height:1.5}.journal-item p{margin:8px 0}.journal-remove{margin-top:5px;padding:6px 10px;font-size:9px}
