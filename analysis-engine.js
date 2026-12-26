@@ -1,5 +1,6 @@
 import { STRATEGY_CONFIG } from "./strategy-config.js";
 import { buildKnowledgeContext } from "./knowledge-modules.js";
+import { buildOpportunityAssessment } from "./opportunity-engine.js";
 
 /**
  * ZENTRIX AI Trading — Deterministic Market Analysis Engine (Client & Test Runtime)
@@ -1696,6 +1697,8 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
   narrativeLines.push("", "WHAT WOULD CHANGE THIS ANALYSIS");
   for (const w of whatWouldChange) narrativeLines.push(`- ${w}`);
 
+  const opportunityAssessment = buildOpportunityAssessment(analyzedFrames, pickTf.timeframe);
+
   return {
     symbol,
     active_timeframe: pickTf.timeframe,
@@ -1708,6 +1711,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     direction: bias,
     market_bias: bias === "buy" ? "bullish" : bias === "sell" ? "bearish" : "neutral",
     market_condition: pickTf.marketCondition,
+    opportunity_assessment: opportunityAssessment,
     data_quality: dataQuality,
     missing_timeframes: missingFrames,
     stale_timeframes: staleFrames,
