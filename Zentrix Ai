@@ -330,7 +330,7 @@ async function loadChart(){
   if(!currentSession)return;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · Twelve Data stored candles";
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · fastFOREX stored candles";
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -344,7 +344,7 @@ async function loadChart(){
     const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
     if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
   }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync Twelve Data to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
+  if(!rows.length){candleSeries.setData([]);barTimes=[];drawChartOverlays();chartHasData=false;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Sync fastFOREX to request a fresh snapshot.</small>");$("feed-label").textContent="WAITING FOR DATA";return;}
   const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
   candleSeries.setData(series);barTimes=series.map(b=>b.time);
   drawChartOverlays();
@@ -360,7 +360,7 @@ async function loadChart(){
   const freshness=candleFreshness;
   $("chart-meta").textContent=tfLabels[activeTf]+" · "+rows.length+" candles · "+freshness;
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
-  $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. REST snapshots, not tick streaming.";
+  $("feed-detail").textContent="fastFOREX · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. REST snapshots, not tick streaming.";
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
@@ -374,7 +374,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   const now=Date.now();
   if(now<syncBlockedUntil){
     $("feed-label").textContent="SYNC PAUSED";
-    $("feed-detail").textContent="Twelve Data recently rate-limited this feed. Zentrix is pausing refresh attempts to protect the free API allowance. Existing candles remain available with their original timestamps.";
+    $("feed-detail").textContent="fastFOREX recently rate-limited this feed. Zentrix is pausing refresh attempts to protect the free API allowance. Existing candles remain available with their original timestamps.";
     return null;
   }
   if(reason==="auto"&&now-lastSyncAttemptAt<60000){
@@ -387,18 +387,18 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   syncInFlight=(async()=>{
     try{
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:timeframe?{symbol,timeframe}:{symbol}});
-      if(error)throw new Error(error.message||"Twelve Data request failed");
+      if(error)throw new Error(error.message||"fastFOREX request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||"Provider did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
       if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
-      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from Twelve Data. This is a periodic data snapshot, not tick-by-tick streaming.");
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles have been refreshed from fastFOREX. This is a periodic data snapshot, not tick-by-tick streaming.");
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
       syncBlockedUntil=Date.now()+180000;
       $("feed-label").textContent="SYNC PAUSED";
-      $("feed-detail").textContent="Twelve Data refresh paused for 3 minutes after a provider error: "+message+". Existing candles remain available with their original timestamps.";
-      if(reason==="manual")addMessage("assistant","DATA FEED","Twelve Data could not refresh right now. Zentrix has paused further requests for 3 minutes to avoid exhausting the free API allowance. Existing candles are unchanged.");
+      $("feed-detail").textContent="fastFOREX refresh paused for 3 minutes after a provider error: "+message+". Existing candles remain available with their original timestamps.";
+      if(reason==="manual")addMessage("assistant","DATA FEED","fastFOREX could not refresh right now. Zentrix has paused further requests for 3 minutes to avoid exhausting the free API allowance. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
@@ -433,7 +433,7 @@ async function loadFeedStatus(){
     return;
   }
   const providers=data?.providers||[];
-  const source=providers.find(p=>p.data_category==="price"&&p.provider==="Twelve Data");
+  const source=providers.find(p=>p.data_category==="price"&&p.provider==="fastFOREX");
   const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
   const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
   const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
@@ -446,12 +446,12 @@ async function loadFeedStatus(){
   $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
   $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
   $("feed-detail").textContent=ready
-    ?"Twelve Data · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; not licensed for public display or redistribution. Periodic REST snapshots, not tick-by-tick streaming."
+    ?"fastFOREX · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; not licensed for public display or redistribution. Periodic REST snapshots, not tick-by-tick streaming."
     :providerReady
-      ?"Twelve Data is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
+      ?"fastFOREX is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
       :source?.status==="connected"
         ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
-        :"Twelve Data is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
+        :"fastFOREX is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
   drawChartOverlays();
 }
 
@@ -671,7 +671,7 @@ async function getChartAccessAnswer(symbol){
       .order("observed_at",{ascending:false}).limit(1).maybeSingle()
   ]);
   if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
-  const source=(status.providers||[]).find(p=>p.provider==="Twelve Data"&&p.data_category==="price");
+  const source=(status.providers||[]).find(p=>p.provider==="fastFOREX"&&p.data_category==="price");
   const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
   const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
   const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
@@ -679,11 +679,11 @@ async function getChartAccessAnswer(symbol){
   const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
   const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
   const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic Twelve Data snapshots, not tick-by-tick streaming.";
+  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic fastFOREX snapshots, not tick-by-tick streaming.";
   const reason=source?.terms_verified!==true
     ?"The source terms are not approved for trade decisions in this app's current distribution."
     :String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
-    ?"Twelve Data has rate-limited the free API allowance."
+    ?"fastFOREX has rate-limited the free API allowance."
     :"The provider is not currently confirming a healthy live feed.";
   return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
 }
