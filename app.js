@@ -383,7 +383,7 @@ function subscribeMarketData(){
   if(!currentSession)return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
-  // Never subscribe a Binance-routed crypto chart to Supabase fastFOREX BTC/USD rows.
+  // Never subscribe a Binance-routed crypto chart to Supabase FastForex crypto spot rows.
   if(route?.browserDirectRest&&route.primaryProvider==="Binance")return;
   marketDataChannel=supabase.channel("zentrix-market-"+symbol)
     .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
@@ -511,7 +511,7 @@ async function connectLiveMarketStream(){
       if(message.type==="stream_connected"){
         liveStreamConnectedAtMs=Date.now();
         $("feed-label").textContent="LIVE STREAM CONNECTED";
-        $("feed-pill").textContent="LIVE · TWELVE DATA";$("feed-pill").className="pill good";
+        $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
         $("feed-detail").textContent="fastFOREX live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
         return;
       }
@@ -991,8 +991,8 @@ async function loadChart(){
       $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · Unavailable";
       $("feed-pill").textContent="BINANCE · ERROR";$("feed-pill").className="pill bad";
       $("feed-label").textContent="BINANCE PUBLIC VISION UNAVAILABLE";
-      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute fastFOREX BTC/USD because quote basis and candle history differ.";
-      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute fastFOREX BTC/USD. Click Refresh to retry.</small>");
+      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute FastForex crypto spot because quote basis and candle history differ.";
+      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute FastForex crypto spot. Click Refresh to retry.</small>");
       drawChartOverlays();updateAIContextPill();
       return;
     }
@@ -1110,7 +1110,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   const now=Date.now();
   if(now<syncBlockedUntil){
     $("feed-label").textContent="SYNC PAUSED";
-    $("feed-detail").textContent="fastFOREX recently rate-limited this feed. Zentrix is pausing refresh attempts to protect the free API allowance. Existing candles remain available with their original timestamps.";
+    $("feed-detail").textContent="fastFOREX returned a provider error recently. Zentrix is pausing refresh attempts for 3 minutes; existing candles remain available with their original timestamps.";
     return null;
   }
   if(reason==="auto"&&now-lastSyncAttemptAt<60000){
@@ -1179,16 +1179,16 @@ function restoreLiveStreamStatus(){
   return true;
  }
  if(age===null){
-  $("feed-label").textContent="TWELVE DATA STREAM · WAITING FOR FIRST TICK";
-  $("feed-pill").textContent="TWELVE DATA · WAIT";$("feed-pill").className="pill good";
+  $("feed-label").textContent="FASTFOREX STREAM · WAITING FOR FIRST TICK";
+  $("feed-pill").textContent="FASTFOREX · WAIT";$("feed-pill").className="pill good";
   $("feed-detail").textContent="The secure fastFOREX stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
  }else if(age<=30){
-  $("feed-label").textContent="LIVE · TWELVE DATA";
-  $("feed-pill").textContent="LIVE · TWELVE DATA";$("feed-pill").className="pill good";
+  $("feed-label").textContent="LIVE · FASTFOREX";
+  $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
   $("feed-detail").textContent="fastFOREX live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
  }else{
-  $("feed-label").textContent="TWELVE DATA STREAM · NO RECENT TICK";
-  $("feed-pill").textContent="TWELVE DATA · IDLE";$("feed-pill").className="pill warn";
+  $("feed-label").textContent="FASTFOREX STREAM · NO RECENT TICK";
+  $("feed-pill").textContent="FASTFOREX · IDLE";$("feed-pill").className="pill warn";
   $("feed-detail").textContent="The fastFOREX WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
  }
  return true;
@@ -1205,7 +1205,7 @@ async function loadFeedStatus(){
     $("feed-label").textContent=ok?"BINANCE PUBLIC VISION · NO KEY":"BINANCE PUBLIC VISION UNAVAILABLE";
     $("feed-detail").textContent=ok
       ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero fastFOREX credits used."
-      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No fastFOREX BTC/USD fallback is silently substituted.";
+      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No FastForex crypto spot fallback is silently substituted.";
     drawChartOverlays();
     return;
   }
@@ -1496,7 +1496,7 @@ async function getChartAccessAnswer(symbol){
   const route=resolveProviderRoute(symbol);
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute fastFOREX BTC/USD.";
+    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute FastForex crypto spot.";
     const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
     return "Yes. I am reading "+symbol+" via Binance Public Vision "+route.providerSymbols.binance+" ("+route.quoteBasis+") on "+activeTf.toUpperCase()+". Status: "+snap.sourceStatus.toUpperCase()+". Latest price: "+formatPrice(snap.latestPrice)+" ("+snap.latestPriceKind.replace(/_/g," ")+"), "+snap.barCount+" closed candles, latest timestamp "+lastTime+". Note: quote basis is USDT spot proxy, not USD spot.";
   }
@@ -1660,7 +1660,7 @@ async function runAnalysis(prompt){
            }
          }
          if(!activeFetch?.ok||!activeFetch.closedCandles?.length){
-           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute fastFOREX BTC/USD because quote basis and candle history differ.";
+           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute FastForex crypto spot because quote basis and candle history differ.";
            return;
          }
          // Sync active chart series + activeSnapshot with the exact same Binance fetch fed into MTF & AI
