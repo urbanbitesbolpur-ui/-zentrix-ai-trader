@@ -454,8 +454,14 @@ export function detectStructureEvents(bars, pivots, atrValue) {
     const twoH = allHighs.filter((h) => h.index <= confirmedThrough).slice(-2);
     const twoL = allLows.filter((l) => l.index <= confirmedThrough).slice(-2);
     if (twoH.length === 2 && twoL.length === 2) {
-      if (twoH[1].price > twoH[0].price && twoL[1].price > twoL[0].price) trendState = "bullish";
-      else if (twoH[1].price < twoH[0].price && twoL[1].price < twoL[0].price) trendState = "bearish";
+      const progressionFloor = Math.max(
+        (Number.isFinite(atrValue) ? atrValue : 0) * STRATEGY_CONFIG.trendFallback.minimumSwingProgressionAtr,
+        (pivots.eqTolerance ?? 0) * 0.5
+      );
+      const highDelta = twoH[1].price - twoH[0].price;
+      const lowDelta = twoL[1].price - twoL[0].price;
+      if (highDelta > progressionFloor && lowDelta > progressionFloor) trendState = "bullish";
+      else if (highDelta < -progressionFloor && lowDelta < -progressionFloor) trendState = "bearish";
     }
 
     if (lastH) {
