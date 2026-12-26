@@ -251,6 +251,9 @@ Deno.serve(async (req: Request) => {
               signal: AbortSignal.timeout(12000),
             });
             const payload = await res.json();
+            if (payload.instrument && payload.instrument !== "XAUUSD") {
+              throw new Error("fastFOREX returned an unexpected instrument: " + String(payload.instrument));
+            }
             if (!res.ok || !Array.isArray(payload.results)) {
               throw new Error("fastFOREX XAUUSD " + f.timeframe + " error (" + res.status + "): " + String(payload.message ?? payload.error ?? "No OHLC results").slice(0, 180));
             }
@@ -269,9 +272,6 @@ Deno.serve(async (req: Request) => {
           for (const candle of rawCandles) {
             const stamp = typeof candle.dtm === "number" ? (candle.dtm > 1e12 ? candle.dtm : candle.dtm * 1000) : Date.parse(String(candle.dtm ?? ""));
             if (Number.isFinite(stamp)) uniqueCandles.set(stamp, candle);
-          }
-          if (payload.instrument && payload.instrument !== "XAUUSD") {
-            throw new Error("fastFOREX returned an unexpected instrument: " + String(payload.instrument));
           }
           const baseRows = [...uniqueCandles.entries()].flatMap(([openTime, candle]) => {
             const o = Number(candle.open ?? candle.o), h = Number(candle.high ?? candle.h), l = Number(candle.low ?? candle.l), close = Number(candle.close ?? candle.c);
