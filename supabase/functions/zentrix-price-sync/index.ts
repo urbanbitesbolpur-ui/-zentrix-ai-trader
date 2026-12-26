@@ -255,8 +255,8 @@ Deno.serve(async (req: Request) => {
           // Other chart intervals are aggregated only from complete consecutive source candles.
           const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
           const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
-          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO", api_key: fastForexKey });
-          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, { signal: AbortSignal.timeout(15000) });
+          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
+          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, { headers: { "X-API-Key": fastForexKey, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
           const payload = await res.json();
           if (!res.ok || !Array.isArray(payload.results)) {
             throw new Error("fastFOREX " + f.timeframe + " request failed (" + res.status + "): " + String(payload?.error ?? payload?.message ?? "invalid response").slice(0, 200));
@@ -385,7 +385,7 @@ Deno.serve(async (req: Request) => {
       status: "connected", access_mode: useFastForex ? "api" : useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
-    return reply({ ok: true, provider: useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
+    return reply({ ok: true, provider: providerName, symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useFastForex ? "fastFOREX XAUUSD BID-based Metals OHLC; derived intervals use complete consecutive source candles only. No OANDA or Twelve Data fallback for gold." : useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker bid, ask or spread." });
   } catch (error) {
     if (error instanceof CreditLimit) {
       const daily = error.retryAfter < 0;
