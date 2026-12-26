@@ -68,7 +68,7 @@ test("buildMarketDataSnapshot separates closed vs forming candle and classifies 
   const freshSnap = buildMarketDataSnapshot({
     symbol: "XAUUSD",
     timeframe: "1m",
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     closedCandles: closed,
     formingCandle: { time: lastTime + 60, open: 2601, high: 2603, low: 2600, close: 2602.5, partial: true },
     liveTick: { symbol: "XAUUSD", price: 2602.8, receivedAtMs: nowMs - 2000 },
@@ -84,7 +84,7 @@ test("buildMarketDataSnapshot separates closed vs forming candle and classifies 
   const staleSnap = buildMarketDataSnapshot({
     symbol: "XAUUSD",
     timeframe: "1m",
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     closedCandles: closed,
     nowMs: (lastTime + 3600) * 1000,
   });
@@ -97,12 +97,12 @@ test("assertDataConsistency catches symbol, provider, and price mismatches", () 
   const snap = buildMarketDataSnapshot({
     symbol: "XAUUSD",
     timeframe: "15m",
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     closedCandles: sampleClosedBars(10, 2650, 900),
   });
   const ok = assertDataConsistency(snap, {
     symbol: "XAUUSD",
-    analysis: { source_validation: { provider: "Twelve Data" }, timeframes: { "15m": { lastClose: snap.lastClosedCandle.close } } },
+    analysis: { source_validation: { provider: "fastFOREX" }, timeframes: { "15m": { lastClose: snap.lastClosedCandle.close } } },
   });
   assert.equal(ok.consistent, true);
 
@@ -155,7 +155,7 @@ test("executeChartAction validates drawing receipt and never fakes success", () 
   const snap = buildMarketDataSnapshot({
     symbol: "XAUUSD",
     timeframe: "15m",
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     closedCandles: closed,
     nowMs: (closed.at(-1).time + 910) * 1000,
   });
@@ -206,7 +206,7 @@ test("buildCompactAIContext emits structured compact payload without bloated dum
   const snap = buildMarketDataSnapshot({
     symbol: "XAUUSD",
     timeframe: "15m",
-    provider: "Twelve Data",
+    provider: "fastFOREX",
     closedCandles: closed,
   });
   const ctx = buildCompactAIContext(snap, { layoutMode: "single_chart", userDrawings: [], aiActionDrawings: [] });
