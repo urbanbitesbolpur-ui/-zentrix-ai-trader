@@ -255,11 +255,11 @@ Deno.serve(async (req: Request) => {
           // fastFOREX Metals OHLC is BID-based; native intervals are 1m, 1h and 1d.
           // Other chart intervals are aggregated only from complete consecutive source candles.
           const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
+          const baseMs = baseTimeframe === "1m" ? 60000 : baseTimeframe === "1h" ? 3600000 : 86400000;
           const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
           let basePromise = fastForexBaseCache.get(baseTimeframe);
           if (!basePromise) {
             basePromise = (async () => {
-              const baseMs = baseTimeframe === "1m" ? 60000 : baseTimeframe === "1h" ? 3600000 : 86400000;
               const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
               const allBaseRows: any[] = [];
               let pageEnd: string | null = null;
