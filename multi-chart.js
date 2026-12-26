@@ -446,7 +446,7 @@ export function createMultiChartManager({
       // FastForex is the only supported FX/metals source. Ignore legacy OANDA
       // rows so historical cache entries cannot silently override the active feed.
       panel.provider = "fastFOREX";
-      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "fastFOREX") === "fastFOREX");
+      const filtered = stored.filter((r) => r.raw_metadata?.provider_name === "fastFOREX");
       const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
       const snapshot = buildMarketDataSnapshot({
