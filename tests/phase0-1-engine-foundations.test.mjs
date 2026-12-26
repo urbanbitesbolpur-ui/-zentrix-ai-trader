@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { STRATEGY_CONFIG } from "../strategy-config.js";
 import { normalizeBars, computeIndicators, computePriceBands, detectSwingPivots, detectStructureEvents, analyzeTimeframe } from "../analysis-engine.js";
+import { buildMarketDataSnapshot, buildCompactAIContext } from "../market-data-contract.js";
 
 function risingBars(count = 60) {
   return Array.from({ length: count }, (_, i) => {
@@ -76,6 +77,25 @@ test("clean impulsive trend without pullbacks receives a directional read", () =
   assert.equal(result.priorTrend, "bullish");
   assert.equal(result.trendFallback.reason, "directional_efficiency_and_atr_confirmed");
 });
+test("reported volume survives snapshot creation and reaches compact AI context", () => {
+  const bars = risingBars(40);
+  const snapshot = buildMarketDataSnapshot({
+    symbol: "BTCUSD",
+    timeframe: "1m",
+    provider: "Binance",
+    providerSymbol: "BTCUSDT",
+    quoteBasis: "USDT spot proxy",
+    closedCandles: bars,
+    nowMs: (bars.at(-1).time + 60) * 1000,
+  });
+  const analysis = analyzeTimeframe(snapshot.closedCandles, "1m", { skipFreshness: true });
+  const context = buildCompactAIContext(snapshot, { activeAnalysis: { timeframes: { "1m": analysis } } });
+  assert.equal(context.volume_context.available, true);
+  assert.equal(context.recent_closed_candles_volume.length, 20);
+  assert.equal(context.structure_summary.volume_based_metrics.available, true);
+  assert.ok(context.structure_summary.bands.bollinger20);
+});
+
 test("a range with an isolated wick sweep does not get directional bias from the sweep alone", () => {
   const bars = rangeBars(60);
   bars[58].high += 2.5;
