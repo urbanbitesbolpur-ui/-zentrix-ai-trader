@@ -61,7 +61,7 @@ const candleFreshnessMs: Record<string, number> = {
 };
 
 function parseProviderTime(value: unknown): number {
-  if (typeof value === "number" || /^\\d{10,13}$/.test(String(value ?? ""))) {
+  if (typeof value === "number" || /^\d{10,13}$/.test(String(value ?? ""))) {
     const n = Number(value);
     return n < 1e12 ? n * 1000 : n;
   }
@@ -97,8 +97,9 @@ async function fetchFastForexSeries(
     });
     const payload = await response.json();
     if (!response.ok || !Array.isArray(payload?.results)) {
-      const reason = response.status === 401 ? "API key rejected"
-        : response.status === 403 ? "plan does not include this OHLC endpoint"
+      const reason = response.status === 401 ? "API key rejected; check FASTFOREX_API_KEY"
+        : response.status === 403 ? "this account plan does not include the requested OHLC endpoint; FX minute/hour candles and metals history require Premium after the 7-day full-access trial"
+        : response.status === 429 ? "request limit reached; check FastForex usage and retry later"
         : "provider request failed";
       throw new Error("fastFOREX " + reason + " (HTTP " + response.status + ").");
     }
