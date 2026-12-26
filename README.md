@@ -31,3 +31,25 @@ A GitHub Actions workflow in `.github/workflows/deploy-pages.yml` deploys the ro
 
 ## Local preview
 Serve this folder over HTTP (not by opening `index.html` as a file) so ES modules can load.
+
+## Modular architecture (v2)
+- `analysis-engine.js` — Deterministic OHLC analysis engine: swing pivots (`HH`/`HL`/`LH`/`LL`/`EQH`/`EQL`), confirmed candle-close BOS/CHoCH vs wick sweeps, liquidity pools, displacement, FVGs (with CE 50% and mitigation/invalidation), Order Blocks, dealing range/OTE, inducement heuristics, candlestick patterns, S/R clusters, auto trendlines, hierarchical multi-timeframe reasoning (`1d` → `4h` → `1h` → `30m` → `15m` → `5m` → `1m`), scenarios, and R:R calculations.
+- `drawing-engine.js` — Coordinate-locked (`time` + `price`) canvas overlay renderer with layer toggles (`structure`, `liquidity`, `order_block`, `fvg`, `sr`, `zones`, `scenarios`, `setup`), scenario arrows, Entry/SL/TP R:R boxes, manual `rr_long`/`rr_short` tools, and interactive hover tooltips explaining the evidence behind each AI drawing.
+- `multi-chart.js` — Four-chart multi-timeframe layout manager with independent symbol/timeframe selectors per panel, optional symbol & crosshair synchronization, active-panel selection binding to AI context, live tick routing, and independent overlay canvases.
+- `setup-tracker.js` — Setup lifecycle tracker (`potential` → `awaiting_confirmation` → `confirmed` → `active` → `target_reached` / `stop_loss_reached` / `invalidated` / `expired` / `completed`) with deduplication, conservative SL-first candle checks, and strict stale-feed guarding (never claims active monitoring when data is stale/idle).
+- `tests/analysis-engine.test.mjs` — Deterministic Node.js unit test suite covering normalization, pivots, BOS vs wick sweeps, EQH/EQL, FVGs, candlestick patterns, MTF conflicts/missing timeframes, R:R math, setup lifecycle transitions, and drawing coordinate helpers.
+
+## Verification
+```bash
+for file in app.js analysis-engine.js drawing-engine.js setup-tracker.js multi-chart.js; do
+  node --input-type=module --check < "$file"
+done
+node --test tests/*.test.mjs
+```
+Note: All `supabase/functions/*/index.ts` Edge Functions are additionally type-checked by Deno in `.github/workflows/validate.yml`.
+
+## Recovery & setup notes
+- No database migrations or new secrets are required for the v2 frontend modules; existing Supabase auth, RLS policies, and `OPENROUTER_API_KEY` / Twelve Data / OANDA secrets remain unchanged.
+- Redeploy `supabase/functions/zentrix-analyze` from this branch to apply the updated cursor-aware conversation prompts and OANDA connection readiness check on the server side.
+- Authenticated live-workspace interaction against real Supabase market data should be verified after signing in with the owner account.
+
