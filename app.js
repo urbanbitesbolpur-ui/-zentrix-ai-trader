@@ -161,7 +161,7 @@ function buildConversationChartContext(symbol){
   ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
   ||buildMarketDataSnapshot({
    symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
-   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":activeChartProvider==="OANDA"?"oanda":"fastforex"]||targetSymbol,
+   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"fastforex"]||targetSymbol,
    quoteBasis:targetRoute?.quoteBasis||null,
    closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
   });
@@ -1126,15 +1126,10 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
-      const oandaSetupMissing=message==="OANDA_API_TOKEN_MISSING";
-      if(oandaSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent=oandaSetupMissing?"OANDA FEED NEEDS SETUP":"SYNC PAUSED";
-      $("feed-detail").textContent=oandaSetupMissing
-        ?"Gold is reserved for OANDA:XAUUSD. Add OANDA_API_TOKEN in Supabase Edge Function secrets; no fastFOREX candles or ticks will be substituted for the OANDA feed."
-        :"The configured market-data provider refresh failed. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain available with their original timestamps.";
-      if(reason==="manual")addMessage("assistant","DATA FEED",oandaSetupMissing
-        ?"OANDA:XAUUSD is ready for the OANDA feed adapter, but its server-side API token has not been added yet. Add OANDA_API_TOKEN in Supabase Edge Function secrets. Do not paste the token into this chat."
-        :"The configured market-data provider could not refresh. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
+      syncBlockedUntil=Date.now()+180000;
+      $("feed-label").textContent="FASTFOREX SYNC PAUSED";
+      $("feed-detail").textContent="FastForex could not refresh this market. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain unchanged.";
+      if(reason==="manual")addMessage("assistant","FASTFOREX DATA FEED","FastForex could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
@@ -1552,7 +1547,7 @@ async function runAnalysis(prompt){
         const r=resolveProviderRoute(symbol);
         return currentBars.length?buildMarketDataSnapshot({
           symbol,timeframe:activeTf,provider:activeChartProvider,
-          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":activeChartProvider==="OANDA"?"oanda":"fastforex"]||symbol,
+          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"fastforex"]||symbol,
           quoteBasis:r?.quoteBasis||null,
           closedCandles:currentBars,formingCandle:liveCandle
         }):null;
