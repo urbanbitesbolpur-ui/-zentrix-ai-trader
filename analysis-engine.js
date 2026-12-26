@@ -1096,8 +1096,8 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   let direction = "none";
   if (bullishMss || bullishBos) direction = "buy";
   else if (bearishMss || bearishBos) direction = "sell";
-  else if (resolvedTrendState === "bullish") direction = "buy";
-  else if (resolvedTrendState === "bearish") direction = "sell";
+  else if (!["range_bound", "consolidating"].includes(marketCondition.condition) && resolvedTrendState === "bullish") direction = "buy";
+  else if (!["range_bound", "consolidating"].includes(marketCondition.condition) && resolvedTrendState === "bearish") direction = "sell";
 
   const inducement = detectInducement(bars, pivots, direction);
 
