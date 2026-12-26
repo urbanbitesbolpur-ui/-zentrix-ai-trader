@@ -1,0 +1,6 @@
+import test from "node:test";import assert from "node:assert/strict";import {splitWalkForwardWindows,runMonteCarloResampling,runChronologicalBacktest} from "../backtest-engine.js";
+test("walk-forward windows preserve chronology and use expanding training history",()=>{const candles=Array.from({length:10},(_,i)=>({time:i+1}));const r=splitWalkForwardWindows({candles,trainBars:4,testBars:2,stepBars:2});assert.equal(r.windows.length,3);assert.equal(r.windows[0].trainCandles.length,4);assert.equal(r.windows[1].trainCandles.length,6);assert.equal(r.windows[0].testCandles[0].time,5);});
+test("walk-forward refuses unordered candles",()=>{assert.equal(splitWalkForwardWindows({candles:[{time:2},{time:1}],trainBars:1,testBars:1}).status,"invalid_chronology");});
+test("Monte Carlo is deterministic for a fixed seed",()=>{const a=runMonteCarloResampling([1,-.5,2,-1],{iterations:200,seed:9}),b=runMonteCarloResampling([1,-.5,2,-1],{iterations:200,seed:9});assert.deepEqual(a.distribution,b.distribution);});
+test("Monte Carlo reports insufficient data for empty trade sample",()=>assert.equal(runMonteCarloResampling([]).status,"insufficient_data"));
+test("backtest rejects unsorted input instead of silently sorting",()=>{const r=runChronologicalBacktest({candles:[{time:2,high:1,low:0,close:.5},{time:1,high:1,low:0,close:.5}]});assert.equal(r.status,"invalid_chronology");});

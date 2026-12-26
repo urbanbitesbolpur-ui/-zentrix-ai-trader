@@ -2,6 +2,8 @@ import { STRATEGY_CONFIG } from "./strategy-config.js";
 import { buildKnowledgeContext } from "./knowledge-modules.js";
 import { buildOpportunityAssessment } from "./opportunity-engine.js";
 import { evaluateDecision } from "./decision-engine.js";
+import { constructStructuralTradePlan } from "./trade-constructor.js";
+import { buildTradePlanDrawings } from "./drawing-engine.js";
 
 /**
  * ZENTRIX AI Trading — Deterministic Market Analysis Engine (Client & Test Runtime)
@@ -1522,14 +1524,10 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       ? roundPrice(Math.min(entryLow, pickTf.rangeLow ?? entryLow) - atr * 0.35, 6)
       : roundPrice(Math.max(entryHigh, pickTf.rangeHigh ?? entryHigh) + atr * 0.35, 6);
     const riskDist = Math.abs(entryMid - stopLoss);
-    const tp1 = bias === "buy"
-      ? roundPrice(Math.max(entryMid + riskDist * 1.8, bullTarget ?? entryMid + riskDist * 2), 6)
-      : roundPrice(Math.min(entryMid - riskDist * 1.8, bearTarget ?? entryMid - riskDist * 2), 6);
-    const tp2 = bias === "buy"
-      ? roundPrice(entryMid + riskDist * 3.0, 6)
-      : roundPrice(entryMid - riskDist * 3.0, 6);
-    const rr1 = computeRiskReward(bias, entryMid, stopLoss, tp1);
-    const rr2 = computeRiskReward(bias, entryMid, stopLoss, tp2);
+    // Use only observed opposing liquidity / range levels as targets.
+    const structuralTarget = bias === "buy" ? bullTarget : bearTarget;
+    const tp1 = Number.isFinite(Number(structuralTarget)) ? roundPrice(Number(structuralTarget), 6) : null;
+    const rr1 = tp1 ? computeRiskReward(bias, entryMid, stopLoss, tp1) : null;
 
     if (rr1 && rr1 >= 1.5 && riskDist > 0) {
       const confirmed = !htfConflict && !ltfConflict && hasBreak && (hasSweep || pdAligned) && dataQuality === "verified";
@@ -1543,8 +1541,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
           ? `Below ${activeOb ? "bullish OB" : "range low"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`
           : `Above ${activeOb ? "bearish OB" : "range high"} with 0.35× ATR buffer (${formatPrice(atr * 0.35)}).`,
         targets: [
-          { label: "TP1", price: tp1, rr: rr1, reason: `Primary opposing ${bias === "buy" ? "BSL/high" : "SSL/low"} liquidity objective.` },
-          { label: "TP2", price: tp2, rr: rr2, reason: "Extended 1:3 R:R expansion objective." },
+          { label: "TP1", price: tp1, rr: rr1, reason: nearestBsl || nearestSsl ? "Nearest active opposing-side liquidity pool." : "Observed range boundary; not a guaranteed fill." },
         ],
         riskReward: rr1,
         confirmationConditions: [
@@ -1559,6 +1556,14 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       };
     }
   }
+
+  const tradePlan = setupCandidate ? constructStructuralTradePlan({
+    direction: setupCandidate.direction, entry: setupCandidate.entryZone.mid, structuralInvalidation: setupCandidate.stopLoss,
+    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: nearestBsl || nearestSsl ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
+    minimumNetRR: 1.5,
+    maximumRiskPct: Number.isFinite(Number(options.maximumRiskPct)) ? Number(options.maximumRiskPct) : Number.POSITIVE_INFINITY,
+  }) : { valid: false, status: "no_setup_candidate", reason: "No setup candidate passed the analysis gate." };
+  if (setupCandidate && !tradePlan.valid) setupCandidate = null;
 
   // Evidence tier & honest confidence
   const confirmedReady = Boolean(setupCandidate && !htfConflict && hasBreak && score >= 70 && dataQuality === "verified");
@@ -1602,26 +1607,8 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       evidence: bearishScenario.condition,
     });
   }
-  if (setupCandidate) {
-    scenarioDrawings.push({
-      id: `${pickTf.timeframe}-trade-plan`,
-      layer: "setup",
-      type: "rr_box",
-      timeframe: pickTf.timeframe,
-      direction: setupCandidate.direction === "long" ? "buy" : "sell",
-      startTime: pickTf.lastTime,
-      endTime: pickTf.lastTime + step * 14,
-      entry: setupCandidate.entryZone.mid,
-      entryLow: setupCandidate.entryZone.low,
-      entryHigh: setupCandidate.entryZone.high,
-      stopLoss: setupCandidate.stopLoss,
-      takeProfit: setupCandidate.targets[0].price,
-      tp2: setupCandidate.targets[1]?.price ?? null,
-      rr: setupCandidate.riskReward,
-      label: `${setupCandidate.direction.toUpperCase()} 1:${setupCandidate.riskReward}`,
-      status: setupCandidate.status,
-      evidence: `Entry ${formatPrice(setupCandidate.entryZone.low)}–${formatPrice(setupCandidate.entryZone.high)}, SL ${formatPrice(setupCandidate.stopLoss)}, TP1 ${formatPrice(setupCandidate.targets[0].price)}.`,
-    });
+  if (tradePlan.valid) {
+    scenarioDrawings.push(...buildTradePlanDrawings(tradePlan, { startTime: pickTf.lastTime, endTime: pickTf.lastTime + step * 14, idPrefix: `${pickTf.timeframe}-trade-plan` }));
   }
 
   const whatWouldChange = [
@@ -1687,7 +1674,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       `- Entry zone: ${formatPrice(setupCandidate.entryZone.low)}–${formatPrice(setupCandidate.entryZone.high)}`,
       `- Stop Loss: ${formatPrice(setupCandidate.stopLoss)} — ${setupCandidate.stopLossReason}`,
       `- Take Profit 1: ${formatPrice(setupCandidate.targets[0].price)} (R:R 1:${setupCandidate.targets[0].rr})`,
-      `- Take Profit 2: ${formatPrice(setupCandidate.targets[1].price)} (R:R 1:${setupCandidate.targets[1].rr})`,
+      ...(setupCandidate.targets[1] ? [`- Take Profit 2: ${formatPrice(setupCandidate.targets[1].price)} (R:R 1:${setupCandidate.targets[1].rr})`] : []),
       `- Confirmation required: ${setupCandidate.confirmationConditions.join(" ")}`,
       `- Invalidation: ${setupCandidate.invalidationConditions.join(" ")}`
     );
@@ -1725,6 +1712,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     bullish_scenario: bullishScenario,
     bearish_scenario: bearishScenario,
     setup_candidate: setupCandidate,
+    trade_plan: tradePlan,
     what_would_change: whatWouldChange,
     confirmations: {
       higher_timeframe_alignment: !htfConflict && macroFrame?.direction === bias && bias !== "none",
