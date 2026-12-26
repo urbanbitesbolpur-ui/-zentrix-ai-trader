@@ -153,14 +153,18 @@ Deno.serve(async (req: Request) => {
           : frames.filter(f => ["1m","5m","1h"].includes(f.timeframe));
     if (requestedTimeframe && selectedFrames.length === 0) return reply({ error: "Timeframe not supported", supported_timeframes: frames.map(f => f.timeframe) }, 400);
 
+    const fastForexKey = String(Deno.env.get("FASTFOREX_API_KEY") ?? "").trim();
+    const useFastForex = symbol === "XAUUSD";
     const oandaToken = String(Deno.env.get("OANDA_API_TOKEN") ?? "").trim();
     const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
     const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
-    const useOanda = Boolean(oandaToken) && isFxOrMetal;
-    const providerName = useOanda ? "OANDA v20" : "Twelve Data";
+    const useOanda = !useFastForex && Boolean(oandaToken) && isFxOrMetal;
+    const providerName = useFastForex ? "fastFOREX" : useOanda ? "OANDA v20" : "Twelve Data";
     let apiKey: string | null = null;
     let oandaAccountId: string | null = null;
-    if (useOanda) {
+    if (useFastForex) {
+      if (!fastForexKey) return reply({ error: "FASTFOREX_API_KEY_MISSING", detail: "Add FASTFOREX_API_KEY in Supabase Edge Function Secrets." }, 503);
+    } else if (useOanda) {
       const accountResponse = await fetch(oandaBase + "/v3/accounts", {
         headers: { Authorization: "Bearer " + oandaToken, Accept: "application/json" },
         signal: AbortSignal.timeout(12000),
@@ -187,7 +191,7 @@ Deno.serve(async (req: Request) => {
     // Shared cooldown protects the provider allowance across tabs and devices.
     const nowMs = Date.now();
     const lastErrorMs = source.last_error_at ? Date.parse(source.last_error_at) : 0;
-    const recentRateLimit = !useOanda && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
+    const recentRateLimit = !useOanda && !useFastForex && /credits for the current minute|rate.?limit|too many requests/i.test(String(source.last_error_summary ?? ""));
     if (recentRateLimit && Number.isFinite(lastErrorMs) && nowMs - lastErrorMs < 180_000) {
       const retryAfter = Math.max(1, Math.ceil((180_000 - (nowMs - lastErrorMs)) / 1000));
       return reply({ ok: false, error: "Twelve Data rate limit cooldown", retry_after_seconds: retryAfter, note: "No provider request was sent. Existing candles are unchanged." }, 429);
