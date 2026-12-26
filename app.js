@@ -1035,7 +1035,7 @@ async function loadChart(){
   // FastFOREX is authoritative for FX and metals. Ignore legacy OANDA rows
   // so a cached historical provider cannot silently override the selected feed.
   activeChartProvider="fastFOREX";
-  const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"fastFOREX")==="fastFOREX");
+  const providerRows=storedRows.filter(r=>r.raw_metadata?.provider_name==="fastFOREX");
   $("chart-symbol").textContent=symbol;
   updateCandleClockProvider();
   const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
