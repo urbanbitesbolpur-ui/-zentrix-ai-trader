@@ -153,14 +153,19 @@ Deno.serve(async (req: Request) => {
           : frames.filter(f => ["1m","5m","1h"].includes(f.timeframe));
     if (requestedTimeframe && selectedFrames.length === 0) return reply({ error: "Timeframe not supported", supported_timeframes: frames.map(f => f.timeframe) }, 400);
 
+    const fastForexToken = String(Deno.env.get("FASTFOREX_API_KEY") ?? "").trim();
     const oandaToken = String(Deno.env.get("OANDA_API_TOKEN") ?? "").trim();
     const oandaBase = String(Deno.env.get("OANDA_API_BASE_URL") ?? "https://api-fxtrade.oanda.com").replace(/\/$/, "");
     const isFxOrMetal = /^[A-Z]{6}$/.test(symbol) && !["BTCUSD", "ETHUSD"].includes(symbol);
-    const useOanda = Boolean(oandaToken) && isFxOrMetal;
-    const providerName = useOanda ? "OANDA v20" : "Twelve Data";
+    // fastFOREX is the explicitly selected primary XAUUSD reference feed.
+    const useFastForex = Boolean(fastForexToken) && symbol === "XAUUSD";
+    const useOanda = !useFastForex && Boolean(oandaToken) && isFxOrMetal;
+    const providerName = useFastForex ? "fastFOREX" : useOanda ? "OANDA v20" : "Twelve Data";
     let apiKey: string | null = null;
     let oandaAccountId: string | null = null;
-    if (useOanda) {
+    if (useFastForex) {
+      // The fastFOREX token remains server-side and is sent in the recommended header.
+    } else if (useOanda) {
       const accountResponse = await fetch(oandaBase + "/v3/accounts", {
         headers: { Authorization: "Bearer " + oandaToken, Accept: "application/json" },
         signal: AbortSignal.timeout(12000),
@@ -222,7 +227,48 @@ Deno.serve(async (req: Request) => {
     try {
       const settled = await Promise.allSettled(selectedFrames.map(async (f) => {
         let normalized: Array<{ openTime: number; closeTime: number; o: number; h: number; l: number; c: number; volume?: number; timezone?: string }> = [];
-        if (useOanda) {
+        if (useFastForex) {
+          // Metals OHLC is BID-based. Native intervals are 1m, 1h and 1d.
+          // 5m/15m/30m/4h are aggregated only from complete, contiguous source candles.
+          const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
+          const baseMs = baseTimeframe === "1m" ? 60_000 : baseTimeframe === "1h" ? 3_600_000 : 86_400_000;
+          const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
+          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
+          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, {
+            headers: { "X-API-Key": fastForexToken, Accept: "application/json" },
+            signal: AbortSignal.timeout(12000),
+          });
+          const payload = await res.json();
+          if (!res.ok || !Array.isArray(payload.results)) {
+            throw new Error("fastFOREX XAUUSD " + f.timeframe + " error (" + res.status + "): " + String(payload.message ?? payload.error ?? "No OHLC results").slice(0, 180));
+          }
+          const baseRows = payload.results.map((candle: any) => {
+            const openTime = typeof candle.dtm === "number" ? (candle.dtm > 1e12 ? candle.dtm : candle.dtm * 1000) : Date.parse(String(candle.dtm ?? ""));
+            const o = Number(candle.open ?? candle.o), h = Number(candle.high ?? candle.h), l = Number(candle.low ?? candle.l), c = Number(candle.close ?? candle.c);
+            const closeTime = openTime + baseMs;
+            const valid = [openTime, closeTime, o, h, l, c].every(Number.isFinite) && h >= Math.max(o, c, l) && l <= Math.min(o, c, h) && closeTime <= Date.now();
+            return valid ? { openTime, closeTime, o, h, l, c, timezone: "UTC · fastFOREX BID OHLC" } : null;
+          }).filter((row: any) => row !== null).sort((a: any, b: any) => a.openTime - b.openTime);
+          if (baseTimeframe === f.timeframe) {
+            normalized = baseRows;
+          } else {
+            const targetMs = f.ms, expected = Math.round(targetMs / baseMs), groups = new Map<number, any[]>();
+            for (const row of baseRows) {
+              const bucket = Math.floor(row.openTime / targetMs) * targetMs;
+              const group = groups.get(bucket) ?? [];
+              group.push(row); groups.set(bucket, group);
+            }
+            normalized = [...groups.entries()].flatMap(([bucket, group]) => {
+              group.sort((a, b) => a.openTime - b.openTime);
+              if (group.length !== expected || group.some((row, i) => row.openTime !== bucket + i * baseMs)) return [];
+              const closeTime = bucket + targetMs;
+              if (closeTime > Date.now()) return [];
+              return [{ openTime: bucket, closeTime, o: group[0].o, h: Math.max(...group.map(x => x.h)),
+                l: Math.min(...group.map(x => x.l)), c: group[group.length - 1].c,
+                timezone: "UTC · fastFOREX BID OHLC aggregated from " + baseTimeframe }];
+            });
+          }
+        } else if (useOanda) {
           const instrument = symbol.slice(0, 3) + "_" + symbol.slice(3);
           const granularity: Record<string, string> = { "1m": "M1", "5m": "M5", "15m": "M15", "30m": "M30", "1h": "H1", "4h": "H4", "1d": "D" };
           const q = new URLSearchParams({
@@ -278,10 +324,11 @@ Deno.serve(async (req: Request) => {
           tick_volume: row.volume ?? null,
           is_delayed: false, quality_status: "valid",
           raw_metadata: {
-            provider_name: useOanda ? "OANDA" : "Twelve Data",
-            provider_symbol: useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
+            provider_name: useFastForex ? "fastFOREX" : useOanda ? "OANDA" : "Twelve Data",
+            provider_symbol: useFastForex ? "XAUUSD" : useOanda ? symbol.slice(0, 3) + "_" + symbol.slice(3) : providerSymbol,
             provider_timezone: row.timezone || "UTC",
             candle_open: new Date(row.openTime).toISOString(), closed_candle: true,
+            ...(useFastForex ? { price_component: "bid", source_instrument: "XAUUSD", aggregation_timezone: "UTC" } : {}),
             ...(useOanda ? { daily_alignment: "17:00 America/New_York", price_component: "mid" } : {}),
           },
         }));
@@ -342,7 +389,7 @@ Deno.serve(async (req: Request) => {
       status: "connected", access_mode: useOanda ? "broker_terminal" : "free", last_success_at: new Date().toISOString(), last_error_at: null, last_error_summary: null,
     }).eq("id", source.id);
 
-    return reply({ ok: true, provider: useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
+    return reply({ ok: true, provider: useFastForex ? "fastFOREX" : useOanda ? "OANDA" : "Twelve Data", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useFastForex ? "fastFOREX XAUUSD BID-based OHLC candles. Aggregated intervals use only complete contiguous source candles; this is a reference feed, not a broker execution quote." : useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "Twelve Data reference prices, not your broker's bid, ask or spread." });
   } catch (error) {
     if (error instanceof CreditLimit) {
       const daily = error.retryAfter < 0;
