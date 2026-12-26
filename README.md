@@ -12,10 +12,10 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 - Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
 
 ## Live data status (checked 26 December 2026)
-- fastFOREX is marked connected in Supabase; display rights and exact symbol coverage remain subject to the user's provider plan.
+- FastForex is deployed as the active FX/spot-metals provider. Its database source remains `not_configured` until the first authenticated candle sync succeeds; the API key and trial-plan entitlement still require a live smoke test.
 - The economic calendar provider is marked connected, but its terms-verification flag is still false. Calendar freshness alone must not be treated as proof of licensing or complete coverage.
 - The latest inspected Supabase snapshot (26 December 2026) contains 12,777 stored candle records and 632 news-event rows. Coverage is partial; counts change as synchronization runs. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
-- OANDA v20 and MT5 broker feeds are not configured. They are not required for the current analysis-only product scope.
+- Twelve Data has been retired from the active price-feed path. Legacy database helper RPCs are retained but unused pending a separate dependency-cleanup review. No broker execution feed is connected.
 
 ## Important limitations
 - The selected data provider is not a broker execution feed. Quotes may differ from a future execution venue.
