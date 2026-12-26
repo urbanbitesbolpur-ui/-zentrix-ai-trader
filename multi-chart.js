@@ -443,16 +443,17 @@ export function createMultiChartManager({
       if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
       if (error) throw error;
       const stored = data || [];
-      const hasOanda = stored.some((r) => r.raw_metadata?.provider_name === "OANDA");
-      panel.provider = hasOanda ? "OANDA" : "fastFOREX";
-      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "fastFOREX") === panel.provider);
+      // FastForex is the only supported FX/metals source. Ignore legacy OANDA
+      // rows so historical cache entries cannot silently override the active feed.
+      panel.provider = "fastFOREX";
+      const filtered = stored.filter((r) => (r.raw_metadata?.provider_name || "fastFOREX") === "fastFOREX");
       const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
       const snapshot = buildMarketDataSnapshot({
         symbol: reqSymbol,
         timeframe: reqTf,
         provider: panel.provider,
-        providerSymbol: route?.providerSymbols?.[panel.provider === "OANDA" ? "oanda" : "fastforex"] || reqSymbol,
+        providerSymbol: route?.providerSymbols?.fastforex || reqSymbol,
         quoteBasis: route?.quoteBasis || null,
         closedCandles: valid,
         formingCandle: null,
@@ -486,7 +487,7 @@ export function createMultiChartManager({
       panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
 
       const freshState = snapshot.sourceStatus.toUpperCase();
-      const shortProv = panel.provider === "OANDA" ? "OANDA" : "FASTFOREX";
+      const shortProv = "FASTFOREX";
       panel.freshness = `${shortProv} ${freshState}`;
       panel.statusEl.textContent = `${shortProv} · ${freshState}`;
       panel.statusEl.title = `${panel.provider} · ${snapshot.providerSymbol}${snapshot.quoteBasis ? " · " + snapshot.quoteBasis : ""}${snapshot.lastClosedCandle ? " · last closed " + new Date(snapshot.lastClosedCandle.time * 1000).toISOString() : ""}`;
@@ -596,7 +597,7 @@ export function createMultiChartManager({
     if (!Number.isFinite(timeMs) || timeMs <= 0) return;
 
     for (const p of panels) {
-      if (p.symbol !== tick.symbol || !p.series || p.provider === "OANDA") continue;
+      if (p.symbol !== tick.symbol || !p.series) continue;
       if (tick.provider && p.provider && String(tick.provider).toLowerCase() !== String(p.provider).toLowerCase()) continue;
       const step = TIMEFRAME_SECONDS[p.timeframe] ?? 60;
       const bucket = Math.floor(timeMs / 1000 / step) * step;
@@ -627,7 +628,7 @@ export function createMultiChartManager({
       p.lastPrice = p.snapshot.latestPrice;
       p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      const provTag = p.provider === "Binance" ? "BINANCE" : p.provider === "OANDA" ? "OANDA" : "FASTFOREX";
+      const provTag = p.provider === "Binance" ? "BINANCE" : "FASTFOREX";
       p.statusEl.textContent = `LIVE · ${provTag}`;
       p.statusEl.title = `${p.provider} · ${p.snapshot?.providerSymbol || p.symbol}${p.snapshot?.quoteBasis ? " · " + p.snapshot.quoteBasis : ""}`;
       p.statusEl.className = "mc-badge good";
