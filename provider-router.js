@@ -9,7 +9,7 @@
  *   - Forex & Spot Metals (XAUUSD, XAGUSD, 28 FX pairs): OANDA v20 (when server
  *     credentials exist) or fastFOREX reference feed. Tokenized crypto gold
  *     (PAXGUSDT / XAUTUSDT) is NEVER silently substituted for spot XAUUSD.
- *   - US ETF proxies (QQQ, SPY, DIA): fastFOREX (explicitly labeled ETF proxy).
+ *   - US ETF proxies (QQQ, SPY, DIA): unsupported; fastFOREX has no equity OHLC feed.
  *
  * Guarantees:
  *   - Zero API keys in frontend code
@@ -80,7 +80,6 @@ const CRYPTO_MAPPINGS = {
     primaryProvider: "Binance",
     binanceSymbol: "BTCUSDT",
     okxSymbol: "BTC-USDT",
-    fastForexSymbol: "BTC/USD",
     note: "Binance public spot BTCUSDT (USDT-quoted; may differ slightly from USD spot).",
   },
   ETHUSD: {
@@ -88,7 +87,6 @@ const CRYPTO_MAPPINGS = {
     primaryProvider: "Binance",
     binanceSymbol: "ETHUSDT",
     okxSymbol: "ETH-USDT",
-    fastForexSymbol: "ETH/USD",
     note: "Binance public spot ETHUSDT (USDT-quoted; may differ slightly from USD spot).",
   },
 };
