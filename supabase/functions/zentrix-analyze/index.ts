@@ -498,8 +498,7 @@ Deno.serve(async (req: Request) => {
     if (fastForexPriceSource.error || oandaPriceSource.error || twelvePriceSource.error) {
       throw new Error(fastForexPriceSource.error?.message ?? oandaPriceSource.error?.message ?? twelvePriceSource.error?.message);
     }
-    const useFastForexSource = symbol === "XAUUSD" &&
-      fastForexPriceSource.data?.status === "connected" && Boolean(fastForexPriceSource.data?.last_success_at);
+    const useFastForexSource = symbol === "XAUUSD";
     const useOandaSource = !useFastForexSource && oandaPriceSource.data?.status === "connected" && Boolean(oandaPriceSource.data?.last_success_at);
     const sourceRecord = useFastForexSource ? fastForexPriceSource.data : useOandaSource ? oandaPriceSource.data : twelvePriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
