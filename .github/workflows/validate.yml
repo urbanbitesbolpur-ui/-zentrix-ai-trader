@@ -14,7 +14,14 @@ jobs:
         with:
           node-version: 22
       - name: Validate frontend JavaScript syntax
-        run: node --input-type=module --check < app.js
+        run: |
+          set -euo pipefail
+          for file in app.js analysis-engine.js drawing-engine.js setup-tracker.js multi-chart.js; do
+            echo "Checking $file"
+            node --input-type=module --check < "$file"
+          done
+      - name: Run deterministic engine & lifecycle tests
+        run: node --test tests/*.test.mjs
   edge-functions:
     runs-on: ubuntu-latest
     steps:

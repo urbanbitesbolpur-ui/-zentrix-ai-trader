@@ -480,10 +480,10 @@ Deno.serve(async (req: Request) => {
 
     if (body?.mode === "conversation_stream") {
       const chartContext = body?.chart_context && typeof body.chart_context === "object"
-        ? safeContextStringify(body.chart_context, 18000)
+        ? safeContextStringify(body.chart_context, 24000)
         : "";
-      const conversationSystem = "You are Zentrix, a helpful, natural conversational assistant inside a chart-aware trading workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, treat it as the current stored analysis for that symbol and use it to answer follow-up questions. Use the chart object to answer which chart and timeframe are open and state its last displayed candle close as the chart price, clearly label its candle timestamp and feed status, and do not call that a live quote unless a fresh tick is confirmed. Never invent prices, candles, news, order flow, broker positions, or signals. If no chart context is supplied, do not pretend to see a chart. For a fresh market scan, the app must call the deterministic market-analysis engine; do not fabricate a scan. Keep replies concise, use short headings or bullets when useful, and never add execution-status boilerplate. Never claim to place trades or monitor continuously.";
-      const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT (prior engine result; not a live quote):\n" + chartContext : "");
+      const conversationSystem = "You are Zentrix, a helpful, natural chart-aware AI trading analyst inside a professional workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, use: (1) chart.chart_symbol, chart.chart_timeframe, chart.last_displayed_price, chart.last_candle_time, chart.price_source, chart.feed_status, and chart.viewport; (2) cursor (when present: exact price, timestamp in IST, OHLC candle, and whether pinned by the user) to answer questions about the cursor-selected level; (3) user_drawings and active_ai_overlays to explain visible structures and why they were drawn; (4) multi_chart_panels when layout_mode is four_chart. Never invent prices, candles, cursor levels, news, volume, order flow, broker positions, or signals. If chart_context or cursor is missing, explicitly state that you cannot see that data rather than guessing. Distinguish observed conditions, possible scenarios, and confirmed setups. Never claim to place trades or monitor continuously.";
+      const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT:\n" + chartContext : "");
       return await streamOpenRouterResponse(conversationSystem, contextualPrompt, 0.35, 1600, selectedModel);
     }
 
@@ -493,10 +493,10 @@ Deno.serve(async (req: Request) => {
       const provider = "openrouter";
       try {
         const chartContext = body?.chart_context && typeof body.chart_context === "object"
-          ? safeContextStringify(body.chart_context, 18000)
+          ? safeContextStringify(body.chart_context, 24000)
           : "";
-        const conversationSystem = "You are Zentrix, a helpful, natural conversational assistant inside a chart-aware trading workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, treat it as the current stored analysis for that symbol and use it to answer follow-up questions such as 'what?', 'why?', 'explain that', or questions about marked structures. Use the chart object to answer which chart and timeframe are open and state its last displayed candle close as the chart price, clearly label its candle timestamp and feed status, and do not call that a live quote unless a fresh tick is confirmed. Never invent prices, candles, news, order flow, broker positions, or signals. If no chart context is supplied, do not pretend to see a chart. For a fresh market scan, the app must call the deterministic market-analysis engine; do not fabricate a scan. Keep replies concise, use short headings or bullets when useful, and never add execution-status boilerplate. Never claim to place trades or monitor continuously.";
-        const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT (prior engine result; not a live quote):\n" + chartContext : "");
+        const conversationSystem = "You are Zentrix, a helpful, natural chart-aware AI trading analyst inside a professional workspace. Answer the user's exact question directly and naturally. When VERIFIED CHART CONTEXT is supplied, use: (1) chart.chart_symbol, chart.chart_timeframe, chart.last_displayed_price, chart.last_candle_time, chart.price_source, chart.feed_status, and chart.viewport; (2) cursor (when present: exact price, timestamp in IST, OHLC candle, and whether pinned by the user) to answer questions about the cursor-selected level; (3) user_drawings and active_ai_overlays to explain visible structures and why they were drawn; (4) multi_chart_panels when layout_mode is four_chart. Never invent prices, candles, cursor levels, news, volume, order flow, broker positions, or signals. If chart_context or cursor is missing, explicitly state that you cannot see that data rather than guessing. Distinguish observed conditions, possible scenarios, and confirmed setups. Never claim to place trades or monitor continuously.";
+        const contextualPrompt = userPrompt + (chartContext ? "\n\nVERIFIED CHART CONTEXT:\n" + chartContext : "");
         const result = await callOpenRouter(conversationSystem, contextualPrompt, 0.35, 1600, selectedModel);
         return reply({ ok: true, mode: "conversation", provider, model: result.model, analyst_response: result.answer });
       } catch (error) {
@@ -516,7 +516,8 @@ Deno.serve(async (req: Request) => {
         .eq("provider", "Twelve Data").eq("data_category", "price").maybeSingle(),
     ]);
     if (oandaPriceSource.error || twelvePriceSource.error) throw new Error(oandaPriceSource.error?.message ?? twelvePriceSource.error?.message);
-    const useOandaSource = symbol === "XAUUSD" || oandaPriceSource.data?.status === "connected";
+    const oandaReady = oandaPriceSource.data?.status === "connected" && Boolean(oandaPriceSource.data?.last_success_at);
+    const useOandaSource = oandaReady;
     const sourceRecord = useOandaSource ? oandaPriceSource.data : twelvePriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")

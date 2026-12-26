@@ -656,3 +656,115 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
 
 /* Analysis journal: compact cards in the existing ZENTRIX visual language. */
 .signal-journal{margin-top:16px;padding:18px}.journal-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.journal-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.journal-item{padding:12px;border:1px solid var(--line,#314737);border-radius:12px;background:var(--panel2,#101912)}.journal-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.journal-item-head strong{font-size:12px}.journal-item-head small,.journal-item p{font-size:10px;color:var(--muted,#91a197);line-height:1.5}.journal-item p{margin:8px 0}.journal-remove{margin-top:5px;padding:6px 10px;font-size:9px}
+
+/* =========================================================================
+   ZENTRIX v2 — Four-Chart Grid, Cursor HUD, AI Layer Strip, MTF Matrix,
+   Thinking Steps, Setup Lifecycle Tracker (obsidian black & luxury green)
+   ========================================================================= */
+
+.toolbar-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.layout-switch{display:inline-flex;border:1px solid #2b4332;border-radius:9px;background:#0a120d;padding:2px;gap:2px}
+.layout-switch button{border:0;background:transparent;color:#8fa496;padding:6px 10px;border-radius:7px;font:600 10px var(--z-ui,Manrope,sans-serif);cursor:pointer;white-space:nowrap;transition:background .16s,color .16s,box-shadow .16s}
+.layout-switch button.active{background:linear-gradient(135deg,#1f3a27,#132619);color:#d9f8e1;box-shadow:inset 0 0 0 1px #6fc28566}
+.layout-switch button:hover:not(.active){color:#cde5d3}
+.mc-controls{display:inline-flex;align-items:center;gap:10px;padding:0 4px}
+.mc-toggle{display:inline-flex!important;align-items:center;gap:5px!important;font:500 9px 'DM Mono',monospace!important;color:#9eb5a5!important;cursor:pointer;white-space:nowrap}
+.mc-toggle input{accent-color:#72c98a;margin:0;cursor:pointer}
+
+/* MTF Hierarchy Matrix */
+.mtf-matrix{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;padding:0 0 8px}
+.mtf-cell{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 8px;border-radius:7px;border:1px solid #243829;background:#0b120e;color:#8fa496;font:500 9px 'DM Mono',monospace;cursor:pointer;transition:border-color .16s,background .16s,transform .14s;min-width:0}
+.mtf-cell b{color:#dcebe0;font-weight:700;letter-spacing:.03em}
+.mtf-cell span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8.5px}
+.mtf-cell:hover{border-color:#5b9c6d;transform:translateY(-1px)}
+.mtf-cell.is-active{border-color:#8be39c;box-shadow:0 0 0 1px #8be39c40}
+.mtf-cell.bull{background:#102216;border-color:#356945;color:#90e6a4}
+.mtf-cell.bear{background:#231214;border-color:#69393c;color:#f09494}
+.mtf-cell.stale{border-style:dashed;opacity:.75}
+
+/* AI Layer Control Strip */
+.ai-layer-strip{display:flex;align-items:center;gap:5px;overflow-x:auto;scrollbar-width:none;padding:5px 0 7px;border-bottom:1px solid #d9f3df10;margin-bottom:6px}
+.ai-layer-strip::-webkit-scrollbar{display:none}
+.layer-chip{flex:0 0 auto;border:1px solid #293e2f;background:#0d1610;color:#8ea395;border-radius:999px;padding:4px 9px;font:600 8.5px 'DM Mono',monospace;letter-spacing:.03em;cursor:pointer;transition:background .15s,border-color .15s,color .15s;white-space:nowrap}
+.layer-chip.active{background:#162c1c;border-color:#5fa873;color:#d6f6de}
+.layer-chip:hover{border-color:#78c88e;color:#e6faeb}
+.layer-chip.action{background:linear-gradient(135deg,#1d3d27,#132a1a);border-color:#79cf91;color:#dfffdf}
+.layer-chip.danger{border-color:#5c3436;color:#f0a3a0;background:#1e1112}
+.layer-chip.danger:hover{border-color:#cf6a65;background:#2b1516}
+
+/* Cursor Intelligence HUD */
+.cursor-hud{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;margin-bottom:5px;border-radius:8px;background:#0b130e;border:1px solid #223527;font:500 9.5px 'DM Mono',monospace;color:#a8c2af;min-height:28px;transition:border-color .18s}
+.cursor-hud.is-pinned{border-color:#7bd493;background:#102116;box-shadow:0 0 0 1px #7bd49328}
+#cursor-readout{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.cursor-pin-btn{flex:0 0 auto;border:1px solid #35523d;background:#122017;color:#cbe5d1;border-radius:6px;padding:3px 8px;font:600 8.5px 'DM Mono',monospace;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.cursor-pin-btn:hover{border-color:#81d497}
+.cursor-pin-btn.accent{background:#1f4329;border-color:#81d497;color:#e6ffe9}
+
+/* AI Drawing Hover Tooltip */
+.drawing-tooltip{position:absolute;z-index:35;max-width:260px;padding:8px 10px;border-radius:8px;background:#09110cf2;border:1px solid #4e8a5e;color:#e5f5e9;font:500 10px/1.45 var(--z-ui,Manrope,sans-serif);box-shadow:0 10px 28px #000b;pointer-events:none;transition:opacity .12s ease}
+.drawing-tooltip b{display:block;font:700 9px 'DM Mono',monospace;color:#9de8ad;margin-bottom:3px;letter-spacing:.04em}
+
+/* Four-Chart Multi-Timeframe Grid */
+.multi-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(240px,1fr));gap:8px;flex:1;min-height:480px;animation:mcFadeIn .22s ease-out}
+@keyframes mcFadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.mc-panel{display:flex;flex-direction:column;min-width:0;min-height:240px;border:1px solid #243829;border-radius:10px;background:#070c09;overflow:hidden;transition:border-color .18s,box-shadow .18s}
+.mc-panel.is-active{border-color:#7cd493;box-shadow:0 0 0 1px #7cd49350,0 0 22px #5ac47818}
+.mc-head{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid #1e3023;background:#0c140f;min-width:0}
+.mc-select{background:#111d15;color:#e2f2e6;border:1px solid #2e4835;border-radius:6px;padding:3px 6px;font:600 9.5px 'DM Mono',monospace;min-width:0;cursor:pointer}
+.mc-tf-select{max-width:58px}
+.mc-price{margin-left:auto;font:600 11px 'DM Mono',monospace;color:#b8f58a;white-space:nowrap}
+.mc-badge{font:700 7.5px 'DM Mono',monospace;padding:2px 6px;border-radius:999px;border:1px solid #2c4333;white-space:nowrap}
+.mc-badge.good{color:#9deca8;border-color:#3f7a4f;background:#102516}
+.mc-badge.warn{color:#f0cf88;border-color:#6d5830;background:#211a0e}
+.mc-badge.bad{color:#f09494;border-color:#6d393b;background:#211112}
+.mc-badge.muted{color:#8fa496}
+.mc-icon-btn{border:1px solid #2d4734;background:#101c14;color:#cde5d3;border-radius:5px;padding:2px 6px;font-size:11px;line-height:1.2;cursor:pointer}
+.mc-icon-btn:hover{border-color:#7ed695;color:#fff}
+.mc-cursor-bar{padding:3px 8px;font:500 8.5px 'DM Mono',monospace;color:#8ea696;background:#09100c;border-bottom:1px solid #16241a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:19px}
+.mc-chart-host{position:relative;flex:1;min-height:170px;width:100%;overflow:hidden}
+.mc-overlay-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:15}
+.mc-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#93ab9a;font:500 10px 'DM Mono',monospace;pointer-events:none;z-index:5;padding:12px}
+
+/* AI Chart Context Pill & 4-Step Thinking Progress */
+.thinking-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:6px 0 2px}
+.thinking-steps span{text-align:center;padding:4px 3px;border-radius:6px;border:1px solid #243829;background:#0b130e;color:#748b7b;font:600 8px 'DM Mono',monospace;letter-spacing:.03em;transition:all .18s}
+.thinking-steps span.is-active{border-color:#7cd493;background:#152c1c;color:#d6f8de;box-shadow:0 0 12px #67cc8226}
+.thinking-steps span.is-done{border-color:#3c754b;color:#9deca8;background:#0f2115}
+.ai-context-bar{padding:0 2px 6px}
+#ai-context-pill{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border-radius:999px;background:#0c1710;border:1px solid #294130;color:#9ec5a8;font:500 8.5px 'DM Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Setup Lifecycle Tracker */
+.journal-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.journal-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0}
+.journal-toolbar .journal-actions{margin:0}
+.journal-filters{display:inline-flex;gap:4px;background:#0a120d;border:1px solid #283d2e;border-radius:9px;padding:2px}
+.journal-filters button{border:0;background:transparent;color:#8fa496;padding:6px 10px;border-radius:7px;font:600 9.5px var(--z-ui,Manrope,sans-serif);cursor:pointer}
+.journal-filters button.active{background:#183120;color:#d8f7e0}
+.journal-item{display:flex;flex-direction:column;gap:6px}
+.journal-item .setup-meta-row{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.journal-item .setup-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:7px 8px;border-radius:8px;background:#09110c;border:1px solid #213427;font:500 9px 'DM Mono',monospace;color:#b8d4bf}
+.journal-item .setup-levels b{display:block;font-size:10px;color:#e7f7ea;margin-top:1px}
+.journal-item .setup-card-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.journal-item .setup-card-actions .button{padding:5px 9px;font-size:9px;border-radius:7px}
+
+/* Structured AI message formatting */
+.message-labeled strong{color:#a4edb5}
+.chat-message h4{font:700 9.5px 'DM Mono',monospace;letter-spacing:.08em;color:#9ce8ad;margin:11px 0 4px;padding-bottom:2px;border-bottom:1px solid #2c4633}
+.chat-message ul,.chat-message ol{margin:5px 0 7px;padding-left:16px}
+.chat-message li{margin:3px 0;color:#d7e7db}
+.message-note{font:500 9px 'DM Mono',monospace;color:#e6c883;margin-top:8px;padding:6px 8px;border-radius:6px;background:#1f190e;border:1px solid #594726}
+
+@media(prefers-reduced-motion:reduce){
+  .multi-chart-grid,.mtf-cell,.layout-switch button,.layer-chip,.thinking-steps span{animation:none!important;transition:none!important}
+}
+@media(max-width:960px){
+  .multi-chart-grid{grid-template-columns:1fr;grid-template-rows:repeat(4,minmax(220px,auto));min-height:920px}
+  .mtf-matrix{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .toolbar-right{width:100%;justify-content:space-between}
+  .mc-controls{width:100%;justify-content:flex-start;padding:2px 0}
+  .cursor-hud{font-size:8.5px;flex-wrap:wrap}
+  #cursor-readout{white-space:normal}
+  .journal-item .setup-levels{grid-template-columns:1fr 1fr}
+}

@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070b10"><meta name="description" content="Zentrix AI — market intelligence and disciplined trading analysis.">
-<title>ZENTRIX AI</title><link rel="stylesheet" href="./styles.css?v=zentrix-workspace-redesign-20261226-v1">
+<meta name="theme-color" content="#070a09"><meta name="description" content="Zentrix AI — market intelligence and disciplined trading analysis.">
+<title>ZENTRIX AI</title><link rel="stylesheet" href="./styles.css?v=zentrix-engine-v2-20261226">
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -16,17 +16,108 @@
 </section>
 <section id="workspace" class="hidden">
 <div class="workspace-head"><div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Trading workspace</h1></div><div class="feed-state"><span class="live-dot"></span><span id="feed-label">DATA LINK CONNECTING</span></div></div>
-<div class="terminal-toolbar"><label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="USDCHF">USDCHF</option><option value="USDCAD">USDCAD</option><option value="AUDUSD">AUDUSD</option><option value="NZDUSD">NZDUSD</option><option value="EURJPY">EURJPY</option><option value="GBPJPY">GBPJPY</option><option value="EURGBP">EURGBP</option><option value="EURCHF">EURCHF</option><option value="EURCAD">EURCAD</option><option value="EURAUD">EURAUD</option><option value="EURNZD">EURNZD</option><option value="GBPCHF">GBPCHF</option><option value="GBPCAD">GBPCAD</option><option value="GBPAUD">GBPAUD</option><option value="GBPNZD">GBPNZD</option><option value="AUDJPY">AUDJPY</option><option value="AUDCAD">AUDCAD</option><option value="AUDCHF">AUDCHF</option><option value="AUDNZD">AUDNZD</option><option value="NZDJPY">NZDJPY</option><option value="NZDCAD">NZDCAD</option><option value="NZDCHF">NZDCHF</option><option value="CADJPY">CADJPY</option><option value="CADCHF">CADCHF</option><option value="CHFJPY">CHFJPY</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="QQQ">QQQ · Nasdaq-100 ETF proxy</option><option value="SPY">SPY · S&P 500 ETF proxy</option><option value="DIA">DIA · Dow Jones ETF proxy</option></select></label><div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div><button id="chart-refresh" class="button secondary">↻ Refresh</button></div>
+<div class="terminal-toolbar">
+  <label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="USDJPY">USDJPY</option><option value="USDCHF">USDCHF</option><option value="USDCAD">USDCAD</option><option value="AUDUSD">AUDUSD</option><option value="NZDUSD">NZDUSD</option><option value="EURJPY">EURJPY</option><option value="GBPJPY">GBPJPY</option><option value="EURGBP">EURGBP</option><option value="EURCHF">EURCHF</option><option value="EURCAD">EURCAD</option><option value="EURAUD">EURAUD</option><option value="EURNZD">EURNZD</option><option value="GBPCHF">GBPCHF</option><option value="GBPCAD">GBPCAD</option><option value="GBPAUD">GBPAUD</option><option value="GBPNZD">GBPNZD</option><option value="AUDJPY">AUDJPY</option><option value="AUDCAD">AUDCAD</option><option value="AUDCHF">AUDCHF</option><option value="AUDNZD">AUDNZD</option><option value="NZDJPY">NZDJPY</option><option value="NZDCAD">NZDCAD</option><option value="NZDCHF">NZDCHF</option><option value="CADJPY">CADJPY</option><option value="CADCHF">CADCHF</option><option value="CHFJPY">CHFJPY</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="QQQ">QQQ · Nasdaq-100 ETF proxy</option><option value="SPY">SPY · S&P 500 ETF proxy</option><option value="DIA">DIA · Dow Jones ETF proxy</option></select></label>
+  <div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div>
+  <div class="toolbar-right">
+    <div class="layout-switch" role="group" aria-label="Chart layout">
+      <button type="button" id="layout-single" class="active" title="Single chart view">1 Chart</button>
+      <button type="button" id="layout-quad" title="Four-chart multi-timeframe view">4 Charts</button>
+    </div>
+    <div id="mc-controls" class="mc-controls hidden">
+      <label class="mc-toggle"><input type="checkbox" id="mc-sync-symbol" checked> Sync symbol</label>
+      <label class="mc-toggle"><input type="checkbox" id="mc-sync-crosshair" checked> Sync crosshair</label>
+    </div>
+    <button id="chart-refresh" class="button secondary">↻ Refresh</button>
+  </div>
+</div>
 <div class="main-grid">
-<section class="chart-panel panel"><div class="chart-title"><div><span id="chart-symbol">XAUUSD</span><small id="chart-meta">Waiting for market data</small></div><div class="chart-title-actions"><span id="chart-price" class="chart-price">—</span></div></div><div class="drawing-toolbar" role="toolbar" aria-label="Chart drawing and navigation tools"><span class="drawing-label">CHART TOOLS</span><button type="button" data-draw-tool="pan" class="active" title="Hand tool · drag to pan">✋ Hand</button><button type="button" data-draw-tool="crosshair" title="Crosshair cursor">＋ Crosshair</button><button type="button" data-draw-tool="cursor" title="Select and move drawings">↖ Select</button><button type="button" data-draw-tool="trendline" title="Trendline">╱ Trend</button><button type="button" data-draw-tool="arrow" title="Draw an arrow">➤ Arrow</button><button type="button" data-draw-tool="horizontal" title="Horizontal price line">― H-Line</button><button type="button" data-draw-tool="vertical" title="Vertical time line">│ V-Line</button><button type="button" data-draw-tool="zone" title="Rectangle / price zone">▱ Rectangle</button><button type="button" data-draw-tool="fib" title="Fibonacci retracement">Fib</button><button type="button" data-draw-tool="measure" title="Measure price and time distance">↔ Measure</button><button type="button" data-draw-tool="text" title="Add text note">T Text</button><button type="button" data-draw-tool="eraser" title="Erase drawing">⌫ Eraser</button><button type="button" id="drawing-undo" title="Undo last drawing">↶ Undo</button><button type="button" id="drawing-clear" title="Clear manual drawings">Clear</button><span class="drawing-hint">AI cursor operates when Zentrix analyses or draws</span></div><div id="ai-cursor-status" class="ai-cursor-status" aria-live="polite"></div><div id="chart" aria-label="Zentrix candlestick analysis chart"><div id="candle-clock-line" class="candle-clock-line" aria-hidden="true"></div><div id="candle-clock" class="candle-clock" aria-label="Current candle price and time remaining"><strong id="candle-clock-price">—</strong><span id="candle-countdown">00:00</span></div><div id="chart-empty" class="chart-empty">No market candles loaded yet.<br><small>Refresh to request the latest available market snapshot.</small></div></div><div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span>ASIA / KOLKATA · UTC+5:30</span></div></section>
+<section class="chart-panel panel">
+  <div class="chart-title">
+    <div><span id="chart-symbol">XAUUSD</span><small id="chart-meta">Waiting for market data</small></div>
+    <div class="chart-title-actions">
+      <span id="chart-condition-badge" class="pill muted hidden">CONDITION</span>
+      <span id="chart-price" class="chart-price">—</span>
+    </div>
+  </div>
+  <div id="mtf-matrix" class="mtf-matrix" aria-label="Multi-timeframe hierarchy overview">
+    <button type="button" data-mtf="1d" class="mtf-cell muted"><b>1D</b><span>—</span></button>
+    <button type="button" data-mtf="4h" class="mtf-cell muted"><b>4H</b><span>—</span></button>
+    <button type="button" data-mtf="1h" class="mtf-cell muted"><b>1H</b><span>—</span></button>
+    <button type="button" data-mtf="30m" class="mtf-cell muted"><b>30M</b><span>—</span></button>
+    <button type="button" data-mtf="15m" class="mtf-cell muted"><b>15M</b><span>—</span></button>
+    <button type="button" data-mtf="5m" class="mtf-cell muted"><b>5M</b><span>—</span></button>
+    <button type="button" data-mtf="1m" class="mtf-cell muted"><b>1M</b><span>—</span></button>
+  </div>
+  <div class="drawing-toolbar" role="toolbar" aria-label="Chart drawing and navigation tools">
+    <span class="drawing-label">TOOLS</span>
+    <button type="button" data-draw-tool="pan" class="active" title="Hand tool · drag to pan">✋ Hand</button>
+    <button type="button" data-draw-tool="crosshair" title="Crosshair cursor">＋ Cross</button>
+    <button type="button" data-draw-tool="cursor" title="Select and move drawings">↖ Select</button>
+    <button type="button" data-draw-tool="trendline" title="Trendline">╱ Trend</button>
+    <button type="button" data-draw-tool="arrow" title="Draw an arrow">➤ Arrow</button>
+    <button type="button" data-draw-tool="horizontal" title="Horizontal price line">― H-Line</button>
+    <button type="button" data-draw-tool="vertical" title="Vertical time line">│ V-Line</button>
+    <button type="button" data-draw-tool="zone" title="Rectangle / price zone">▱ Zone</button>
+    <button type="button" data-draw-tool="fib" title="Fibonacci retracement">Fib</button>
+    <button type="button" data-draw-tool="rr_long" title="Long Entry / SL / TP Risk:Reward box">▲ Long R:R</button>
+    <button type="button" data-draw-tool="rr_short" title="Short Entry / SL / TP Risk:Reward box">▼ Short R:R</button>
+    <button type="button" data-draw-tool="measure" title="Measure price and time distance">↔ Measure</button>
+    <button type="button" data-draw-tool="text" title="Add text note">T Text</button>
+    <button type="button" data-draw-tool="eraser" title="Erase drawing">⌫ Erase</button>
+    <button type="button" id="drawing-undo" title="Undo last drawing">↶ Undo</button>
+    <button type="button" id="drawing-clear" title="Clear manual drawings">Clear</button>
+    <span class="drawing-hint">AI cursor operates when Zentrix analyses or draws</span>
+  </div>
+  <div id="ai-layer-strip" class="ai-layer-strip" role="group" aria-label="AI overlay layers">
+    <span class="drawing-label">AI LAYERS</span>
+    <button type="button" id="ai-layers-toggle" class="layer-chip active" title="Show or hide AI analysis overlays">ON</button>
+    <button type="button" data-ai-layer="structure" class="layer-chip active">Structure</button>
+    <button type="button" data-ai-layer="liquidity" class="layer-chip active">Liquidity</button>
+    <button type="button" data-ai-layer="order_block" class="layer-chip active">OB</button>
+    <button type="button" data-ai-layer="fvg" class="layer-chip active">FVG</button>
+    <button type="button" data-ai-layer="sr" class="layer-chip active">S/R &amp; TL</button>
+    <button type="button" data-ai-layer="zones" class="layer-chip active">P/D</button>
+    <button type="button" data-ai-layer="scenarios" class="layer-chip active">Scenarios</button>
+    <button type="button" data-ai-layer="setup" class="layer-chip active">Setup</button>
+    <button type="button" id="ai-scan-chart" class="layer-chip action" title="Run instant deterministic analysis on loaded candles">✦ Scan Chart</button>
+    <button type="button" id="ai-layers-clear" class="layer-chip danger" title="Clear AI overlays (preserves your manual drawings)">Clear AI</button>
+  </div>
+  <div id="cursor-hud" class="cursor-hud" aria-live="polite">
+    <span id="cursor-readout">Move cursor over chart for exact price, candle OHLC &amp; time.</span>
+    <button type="button" id="cursor-pin-btn" class="cursor-pin-btn" title="Pin/unpin current cursor level for AI questions">Pin cursor</button>
+    <button type="button" id="cursor-ask-btn" class="cursor-pin-btn accent hidden" title="Ask ZENTRIX about the pinned cursor price">Ask AI</button>
+  </div>
+  <div id="ai-cursor-status" class="ai-cursor-status" aria-live="polite"></div>
+  <div id="chart" aria-label="Zentrix candlestick analysis chart">
+    <div id="drawing-tooltip" class="drawing-tooltip hidden" role="tooltip"></div>
+    <div id="candle-clock-line" class="candle-clock-line" aria-hidden="true"></div>
+    <div id="candle-clock" class="candle-clock" aria-label="Current candle price and time remaining"><strong id="candle-clock-price">—</strong><span id="candle-countdown">00:00</span></div>
+    <div id="chart-empty" class="chart-empty">No market candles loaded yet.<br><small>Refresh to request the latest available market snapshot.</small></div>
+  </div>
+  <div id="multi-chart-grid" class="multi-chart-grid hidden" aria-label="Four-chart multi-timeframe layout"></div>
+  <div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span id="chart-overlay-status">AI LAYERS: READY</span><span>ASIA / KOLKATA · UTC+5:30</span></div>
+</section>
 <aside class="analyst-panel panel"><div class="analyst-heading"><div class="ai-mark">✦</div><div><h2>Zentrix</h2><small>AI market analyst</small></div><div class="analyst-meta"><span id="model-identity" class="pill muted" title="Selected AI provider and model">KIMI K3.1 PRO</span></div></div><nav class="analysis-modes" aria-label="Analysis modes">
  <button type="button" class="active" data-prompt="Perform a full evidence-led market analysis of {symbol}. Assess trend, structure, momentum, volatility, key levels, relevant timeframes, data quality and whether a valid setup exists. Do not force a trade.">Full analysis</button>
  <button type="button" data-prompt="Analyse {symbol} for a scalp opportunity. Focus on the execution timeframe, nearby liquidity, momentum, volatility, precise invalidation and realistic risk. State NO TRADE if evidence is insufficient.">Scalp</button>
- <button type="button" data-prompt="Analyse {symbol} using Smart Money Concepts. Assess market structure, BOS/MSS, liquidity sweeps, displacement, order blocks and fair value gaps only where supported by candle evidence. Explain uncertainty and avoid invented zones.">Smart money</button>
+ <button type="button" data-prompt="Analyse {symbol} using Smart Money Concepts. Assess market structure, BOS/CHoCH/MSS, liquidity sweeps, EQH/EQL, displacement, order blocks and fair value gaps only where supported by candle evidence. Explain uncertainty and avoid invented zones.">Smart money</button>
+ <button type="button" data-prompt="Analyse {symbol} and draw all important structures (swing sequence, BOS/CHoCH, liquidity pools, order blocks, FVGs, S/R and scenarios) on the chart.">Draw &amp; Explain</button>
  <button type="button" data-prompt="Analyse Fibonacci retracement and extension levels for {symbol} using the most relevant confirmed swing. Explain the anchor points and confluence; do not invent levels if swing structure is unclear.">Fibonacci</button>
  <button type="button" data-prompt="Analyse {symbol} for price-action and candlestick patterns. Identify only confirmed or developing patterns, their context, confirmation conditions and invalidation.">Patterns</button>
 </nav>
-<div class="chat-history-bar"><select id="conversation-select" aria-label="Saved conversations" disabled><option>Loading chats…</option></select><button type="button" id="delete-chat" class="button danger" title="Delete the selected conversation and all its messages" disabled>Delete chat</button><button type="button" id="new-chat" class="button secondary">+ New chat</button></div><div id="analysis-stage" class="analysis-stage">Ready when you are</div><div id="chat-log" class="chat-log"><div class="welcome-state"><div class="welcome-icon">✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, or the price structure.</p></div></div><form id="chat-form" class="chat-form"><textarea id="prompt" rows="2" placeholder="Ask Zentrix…" required></textarea><div class="chat-actions">
+<div class="chat-history-bar"><select id="conversation-select" aria-label="Saved conversations" disabled><option>Loading chats…</option></select><button type="button" id="delete-chat" class="button danger" title="Delete the selected conversation and all its messages" disabled>Delete chat</button><button type="button" id="new-chat" class="button secondary">+ New chat</button></div>
+<div id="thinking-steps" class="thinking-steps hidden" aria-label="Analysis pipeline progress">
+  <span data-step="data">1. Data</span>
+  <span data-step="structure">2. Structure</span>
+  <span data-step="mtf">3. MTF</span>
+  <span data-step="ai">4. AI</span>
+</div>
+<div id="analysis-stage" class="analysis-stage">Ready when you are</div>
+<div id="ai-context-bar" class="ai-context-bar" title="Live chart context supplied to the AI on every message">
+  <span id="ai-context-pill">Context: awaiting chart data</span>
+</div>
+<div id="chat-log" class="chat-log"><div class="welcome-state"><div class="welcome-icon">✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, a pinned cursor level, or visible chart structures.</p></div></div><form id="chat-form" class="chat-form"><textarea id="prompt" rows="2" placeholder="Ask Zentrix about this chart or cursor level…" required></textarea><div class="chat-actions">
  <label class="model-picker premium-model-picker" for="ai-choice"><span>AI MODEL</span><select id="ai-choice" aria-label="Selected AI model"><option value="openrouter|qwen/qwen3.8-max:free">Qwen3.8 Max Free · OpenRouter</option><option value="openrouter|moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro · OpenRouter</option></select></label>
  <div class="chat-control-row">
   <button type="button" id="mic" class="button secondary voice-button" aria-label="Ask by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"></path></svg><span>Voice</span></button>
@@ -37,7 +128,29 @@
 </div>
 <div class="bottom-grid"><section class="panel status-panel"><div class="panel-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>Feed status</h2></div><span id="feed-pill" class="pill warn">CHECKING</span></div><p id="feed-detail" class="muted-copy">Checking the private market-data connection and latest successful sync. No prices are approved until provider status and candle freshness are checked.</p></section></div>
 
-<section class="signal-journal panel" id="signal-journal"><div class="panel-heading"><div><p class="eyebrow">ANALYSIS TRACKING</p><h2>Setup journal & watchlist</h2></div><span id="journal-count" class="pill muted">0 SAVED</span></div><p class="muted-copy">Save evidence-based analysis snapshots for later review. These are not live alerts or trade instructions; saved entries do not update automatically.</p><div class="journal-actions"><button type="button" id="journal-save" class="button primary" disabled>Save latest analysis</button><button type="button" id="journal-export" class="button secondary">Export journal CSV</button><button type="button" id="journal-clear" class="button danger">Clear journal</button></div><div id="journal-list" class="journal-list"><p class="muted-copy">Run a market analysis, then save it here to track its decision and data quality over time.</p></div></section>
+<section class="signal-journal panel" id="signal-journal">
+  <div class="panel-heading">
+    <div><p class="eyebrow">SIGNAL LIFECYCLE &amp; TRACKING</p><h2>Setup tracker &amp; journal</h2></div>
+    <div class="journal-badges">
+      <span id="setup-monitor-pill" class="pill warn">MONITOR: PAUSED</span>
+      <span id="journal-count" class="pill muted">0 SAVED</span>
+    </div>
+  </div>
+  <p id="setup-monitor-note" class="muted-copy">Tracks saved setups against verified market candles (Potential → Awaiting Confirmation → Confirmed → Active → Target / Stop / Invalidated / Expired). Manual execution only — no orders are placed.</p>
+  <div class="journal-toolbar">
+    <div class="journal-actions">
+      <button type="button" id="journal-save" class="button primary" disabled>Save latest analysis</button>
+      <button type="button" id="journal-export" class="button secondary">Export CSV</button>
+      <button type="button" id="journal-clear" class="button danger">Clear all</button>
+    </div>
+    <div class="journal-filters" role="tablist" aria-label="Filter setups">
+      <button type="button" data-setup-filter="all" class="active">All</button>
+      <button type="button" data-setup-filter="open">Open / Pending</button>
+      <button type="button" data-setup-filter="closed">Closed / Invalid</button>
+    </div>
+  </div>
+  <div id="journal-list" class="journal-list"><p class="muted-copy">Run a market analysis or Scan Chart, then save it here to track its lifecycle, levels, and outcome.</p></div>
+</section>
 <section class="calculator-panel panel" id="position-calculator">
  <div class="calculator-head"><div><p class="eyebrow">RISK ENGINE</p><h2>Lot size calculator</h2><p class="muted-copy">Illustrative sizing only. No broker account is connected or required for market analysis.</p></div><span class="pill warn">NO BROKER LINKED</span></div>
  <div class="simple-calc">
@@ -50,9 +163,9 @@
   <div class="simple-calc-output"><small>ILLUSTRATIVE LOT ESTIMATE</small><strong id="calc-lots">—</strong><p id="calc-lot-detail">Enter the stop distance to calculate.</p><div class="simple-calc-stats"><span>Risk amount <b id="calc-risk-amount">$5.00</b></span><span>Estimated risk at this size <b id="calc-risk-actual">—</b></span><span>Value per pip / point (1 lot) <b id="calc-pip-value">—</b></span></div></div>
  </div>
  <p class="calc-disclaimer">Uses assumed contract values and a USD account; no verified broker specifications are currently stored for this account. The displayed lot estimate is not suitable for live order sizing. No broker contract specifications are linked. Do not use this estimate for live order sizing. This tool does not place orders.</p>
-</section></section>
+</section>
 </main><footer class="site-footer">ZENTRIX AI <span>•</span> Evidence before execution</footer>
 </div>
 
-<script type="module" src="./app.js?v=zentrix-market-analysis-only-20261226-v3"></script>
+<script type="module" src="./app.js?v=zentrix-engine-v2-20261226"></script>
 </body></html>
