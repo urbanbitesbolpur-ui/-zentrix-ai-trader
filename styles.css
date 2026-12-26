@@ -653,3 +653,11 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
  .premium-model-picker{min-height:36px;padding:4px 9px}.premium-model-picker>span{font-size:7px}.chart-foot{font-size:7px}
 }
 @media(max-width:380px){.chart-panel{min-height:325px}.analyst-panel{min-height:420px}.analyst-heading .pill{max-width:125px;overflow:hidden;text-overflow:ellipsis}.chat-history-bar .button{padding:0 6px}}
+
+
+/* Tasawur-inspired visual foundation — ZENTRIX implementation, not copied private source. */
+:root{color-scheme:dark;--bg:#131311;--panel:#1b1a17;--panel2:#24221d;--line:#3a352c;--text:#f3eee4;--muted:#aaa295;--cyan:#d58a52;--blue:#c6a27a;--amber:#e2b56f;--red:#e78378}
+body{background:radial-gradient(ellipse at 12% 0%,#30251c 0,transparent 42%),var(--bg)}
+.brand-mark{border-color:var(--cyan);color:var(--cyan)}
+.button.primary{background:var(--cyan);color:#17120d;border-color:var(--cyan)}
+.eyebrow,.principle b{color:var(--cyan)}
