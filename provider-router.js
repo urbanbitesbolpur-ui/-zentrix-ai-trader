@@ -7,9 +7,9 @@
  *     all 7 timeframes + live WebSocket klines). OKX (`www.okx.com`) supported
  *     as server-side secondary adapter.
  *   - Forex & Spot Metals (XAUUSD, XAGUSD, 28 FX pairs): OANDA v20 (when server
- *     credentials exist) or Twelve Data reference feed. Tokenized crypto gold
+ *     credentials exist) or fastFOREX reference feed. Tokenized crypto gold
  *     (PAXGUSDT / XAUTUSDT) is NEVER silently substituted for spot XAUUSD.
- *   - US ETF proxies (QQQ, SPY, DIA): Twelve Data (explicitly labeled ETF proxy).
+ *   - US ETF proxies (QQQ, SPY, DIA): fastFOREX (explicitly labeled ETF proxy).
  *
  * Guarantees:
  *   - Zero API keys in frontend code
@@ -80,7 +80,7 @@ const CRYPTO_MAPPINGS = {
     primaryProvider: "Binance",
     binanceSymbol: "BTCUSDT",
     okxSymbol: "BTC-USDT",
-    twelveDataSymbol: "BTC/USD",
+    fastForexSymbol: "BTC/USD",
     note: "Binance public spot BTCUSDT (USDT-quoted; may differ slightly from USD spot).",
   },
   ETHUSD: {
@@ -88,12 +88,11 @@ const CRYPTO_MAPPINGS = {
     primaryProvider: "Binance",
     binanceSymbol: "ETHUSDT",
     okxSymbol: "ETH-USDT",
-    twelveDataSymbol: "ETH/USD",
+    fastForexSymbol: "ETH/USD",
     note: "Binance public spot ETHUSDT (USDT-quoted; may differ slightly from USD spot).",
   },
 };
 
-const ETF_PROXIES = new Set(["QQQ", "SPY", "DIA"]);
 const METALS = new Set(["XAUUSD", "XAGUSD"]);
 
 /**
@@ -115,24 +114,9 @@ export function resolveProviderRoute(internalSymbol) {
       providerSymbols: {
         binance: m.binanceSymbol,
         okx: m.okxSymbol,
-        twelvedata: m.twelveDataSymbol,
       },
       quoteBasis: "USDT spot proxy",
       note: m.note,
-    };
-  }
-
-  if (ETF_PROXIES.has(sym)) {
-    return {
-      symbol: sym,
-      assetClass: "etf_proxy",
-      primaryProvider: "Twelve Data",
-      browserDirectRest: false,
-      browserDirectWs: false,
-      volumeSupported: false,
-      providerSymbols: { twelvedata: sym },
-      quoteBasis: "US ETF proxy",
-      note: "ETF proxy via backend Twelve Data feed (not futures/index CFD).",
     };
   }
 
@@ -141,18 +125,18 @@ export function resolveProviderRoute(internalSymbol) {
     return {
       symbol: sym,
       assetClass,
-      primaryProvider: "OANDA v20 / Twelve Data",
+      primaryProvider: "OANDA v20 / fastFOREX",
       browserDirectRest: false,
       browserDirectWs: false,
       volumeSupported: false,
       providerSymbols: {
         oanda: `${sym.slice(0, 3)}_${sym.slice(3)}`,
-        twelvedata: `${sym.slice(0, 3)}/${sym.slice(3)}`,
+        fastforex: sym,
       },
       quoteBasis: "spot FX/metal reference",
       note: assetClass === "metal"
-        ? "Spot metal via backend OANDA v20 or Twelve Data. Crypto gold tokens (PAXG/XAUT) are never silently substituted."
-        : "Spot forex via backend OANDA v20 or Twelve Data.",
+        ? "Spot metal via backend OANDA v20 or fastFOREX. Crypto gold tokens (PAXG/XAUT) are never silently substituted."
+        : "Spot forex via backend OANDA v20 or fastFOREX.",
     };
   }
 
