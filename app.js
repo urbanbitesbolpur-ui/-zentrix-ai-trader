@@ -63,19 +63,19 @@ function syncAIProviderUI(){
 }
 function syncAIModelIdentity(){syncAIProviderUI();}
 function buildConversationChartContext(symbol){
- if(!latestAnalysis||latestAnalysis.symbol!==symbol)return null;
- const a=latestAnalysis.analysis||{}, frames=a.timeframes||{}, compactFrames={};
+ const a=latestAnalysis?.symbol===symbol?(latestAnalysis.analysis||{}):{},frames=a.timeframes||{},compactFrames={};
  for(const tf of ["1m","5m","15m","30m","1h","4h","1d"]){
   const f=frames[tf];if(!f)continue;
-  compactFrames[tf]={direction:f.direction||"none",priorTrend:f.priorTrend||null,lastClose:f.lastClose??null,
-   rangeHigh:f.rangeHigh??null,midpoint:f.midpoint??null,rangeLow:f.rangeLow??null,premiumDiscount:f.premiumDiscount||null,
-   bullishBos:!!f.bullishBos,bearishBos:!!f.bearishBos,bullishMss:!!f.bullishMss,bearishMss:!!f.bearishMss,
-   sweepLow:!!f.sweepLow,sweepHigh:!!f.sweepHigh,fvg:f.fvg||null,orderBlock:f.orderBlock||null,
-   drawings:Array.isArray(f.drawings)?f.drawings.slice(0,12):[]};
+  compactFrames[tf]={direction:f.direction||"none",priorTrend:f.priorTrend||null,lastClose:f.lastClose??null,rangeHigh:f.rangeHigh??null,midpoint:f.midpoint??null,rangeLow:f.rangeLow??null,premiumDiscount:f.premiumDiscount||null,bullishBos:!!f.bullishBos,bearishBos:!!f.bearishBos,bullishMss:!!f.bullishMss,bearishMss:!!f.bearishMss,sweepLow:!!f.sweepLow,sweepHigh:!!f.sweepHigh,fvg:f.fvg||null,orderBlock:f.orderBlock||null,drawings:Array.isArray(f.drawings)?f.drawings.slice(0,12):[]};
  }
- return {symbol,active_timeframe:activeTf,decision:latestAnalysis.decision||a.decision||"NO_TRADE",
-  grade:latestAnalysis.grade||a.grade||null,score:latestAnalysis.score??a.score??null,data_quality:latestAnalysis.data_quality||null,
-  timeframes:compactFrames,confirmations:a.confirmations||{},checks:Array.isArray(latestAnalysis.checks)?latestAnalysis.checks.slice(0,20):[]};
+ const chartSymbol=$("chart-symbol")?.dataset?.loadedSymbol||selectedSymbol();
+ const chartTf=$("chart-symbol")?.dataset?.loadedTf||activeTf;
+ const chartMatches=chartSymbol===symbol&&chartTf===activeTf&&chartHasData&&candleSeries;
+ const lastBar=chartMatches?candleSeries.data().at(-1):null;
+ const displayedPrice=Number($("chart-price")?.textContent?.replace(/,/g,""));
+ const chartPrice=lastBar&&Number.isFinite(Number(lastBar.close))?Number(lastBar.close):Number.isFinite(displayedPrice)?displayedPrice:null;
+ const chartTime=lastBar?.time?new Date(Number(lastBar.time)*1000).toISOString():null;
+ return {symbol,active_timeframe:activeTf,chart:{open:chartMatches,chart_symbol:chartSymbol,chart_timeframe:chartTf,last_displayed_price:chartPrice,last_candle_time:chartTime,price_source:activeChartProvider,price_label:$("chart-time")?.textContent||null,feed_status:$("feed-label")?.textContent||null,live_tick_age_seconds:liveLastTickAt?Math.round((Date.now()-liveLastTickAt)/1000):null},decision:latestAnalysis?.symbol===symbol?(latestAnalysis.decision||a.decision||"NO_TRADE"):null,grade:latestAnalysis?.symbol===symbol?(latestAnalysis.grade||a.grade||null):null,score:latestAnalysis?.symbol===symbol?(latestAnalysis.score??a.score??null):null,data_quality:latestAnalysis?.symbol===symbol?(latestAnalysis.data_quality||null):null,timeframes:compactFrames,confirmations:a.confirmations||{},checks:Array.isArray(latestAnalysis?.checks)?latestAnalysis.checks.slice(0,20):[]};
 }
 async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
  const model=selectedOpenRouterModel(),chart_context=buildConversationChartContext(symbol);
