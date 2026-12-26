@@ -5,7 +5,7 @@ import {
   normalizeFastForexOhlc,
   aggregateFastForexCandles,
   fastForexFetchPlan,
-} from "../supabase/functions/_shared/fastforex-adapter.js";
+} from "../supabase/functions/zentrix-price-sync/fastforex-adapter.js";
 
 test("normalizes valid closed FastForex BID candles and rejects malformed OHLC", () => {
   const result = normalizeFastForexOhlc({
