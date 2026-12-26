@@ -6,8 +6,7 @@
  *     (`data-api.binance.vision`, CORS-enabled, zero API key, exchange volume,
  *     all 7 timeframes + live WebSocket klines). OKX (`www.okx.com`) supported
  *     as server-side secondary adapter.
- *   - Forex & Spot Metals (XAUUSD, XAGUSD, 28 FX pairs): OANDA v20 (when server
- *     credentials exist) or fastFOREX reference feed. Tokenized crypto gold
+ *   - Forex & Spot Metals (XAUUSD, XAGUSD, 28 FX pairs): fastFOREX reference feed. Tokenized crypto gold
  *     (PAXGUSDT / XAUTUSDT) is NEVER silently substituted for spot XAUUSD.
  *   - US ETF proxies (QQQ, SPY, DIA): unsupported; fastFOREX has no equity OHLC feed.
  *
@@ -123,7 +122,7 @@ export function resolveProviderRoute(internalSymbol) {
     return {
       symbol: sym,
       assetClass,
-      primaryProvider: "OANDA v20 / fastFOREX",
+      primaryProvider: "fastFOREX",
       browserDirectRest: false,
       browserDirectWs: false,
       volumeSupported: false,
@@ -133,8 +132,8 @@ export function resolveProviderRoute(internalSymbol) {
       },
       quoteBasis: "spot FX/metal reference",
       note: assetClass === "metal"
-        ? "Spot metal via backend OANDA v20 or fastFOREX. Crypto gold tokens (PAXG/XAUT) are never silently substituted."
-        : "Spot forex via backend OANDA v20 or fastFOREX.",
+        ? "Spot metal via backend fastFOREX reference data. Crypto gold tokens (PAXG/XAUT) are never silently substituted."
+        : "Spot forex via backend fastFOREX reference data.",
     };
   }
 
