@@ -359,7 +359,8 @@ Deno.serve(async (req: Request) => {
 
     return reply({ ok: true, provider: useOanda ? "OANDA" : "fastFOREX", symbol, timeframe: requestedTimeframe ?? null, timeframes: selectedFrames.map(f => f.timeframe), closed_candles_stored: stored, note: useOanda ? "OANDA midpoint candles aligned to OANDA instrument times; not executable bid/ask." : "fastFOREX OHLC candles are BID reference prices, not broker execution prices." });
   } catch (error) {
-    console.error("Zentrix price sync failed", error);
-    return reply({ error: "Price sync failed" }, 502);
+    const detail = String(error instanceof Error ? error.message : error).slice(0, 300);
+    console.error("Zentrix price sync failed", detail);
+    return reply({ error: "Price sync failed", detail }, 502);
   }
 });
