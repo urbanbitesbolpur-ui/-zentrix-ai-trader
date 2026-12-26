@@ -75,14 +75,16 @@ Deno.serve(async (req: Request) => {
     try {
       upstream = new WebSocket("wss://fastforex.wsdx.io");
       upstream.onopen = () => {
-        if (closed || !upstream) return;
-        upstream.send(JSON.stringify({ op: "auth", key: apiKey }));
+        if (closed) return;
+        // The provider sends an initial "connect" message before authentication.
       };
       upstream.onmessage = (event) => {
         if (closed) return;
         try {
           const payload = JSON.parse(String(event.data));
-          if (payload.op === "auth") {
+          if (payload.op === "connect") {
+            if (upstream?.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ op: "auth", key: apiKey }));
+          } else if (payload.op === "auth") {
             if (payload.status !== 200) {
               send({ type: "stream_error", permanent: true, message: "fastFOREX authentication failed (HTTP " + String(payload.status) + "). Check FASTFOREX_API_KEY." });
               closeAll(1008, "provider authentication failed");
