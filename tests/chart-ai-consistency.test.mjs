@@ -113,15 +113,28 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   assert.match(drawRes.message, /BTCUSDT/);
   assert.match(drawRes.message, /USDT spot proxy/);
 
-  // read_candle_data returns exact same last closed close + quote-basis disclosure
+  // read_candle_data returns exact same last closed close + quote-basis disclosure + audit fields
+  const auditPrompt = "Audit the current BTCUSD chart. Report provider, exchange symbol, timeframe, latest closed candle timestamp and OHLC, forming candle status, and the last 5 closed candles. State clearly if anything is unavailable.";
+  const auditIntent = classifyUserIntent(auditPrompt);
+  assert.equal(auditIntent.intent, "read_candle_data");
+  assert.equal(auditIntent.params.count, 5);
+
   const readRes = executeChartAction(
-    classifyUserIntent("read last 3 candles"),
+    auditIntent,
     { getSnapshot: () => snapshot }
   );
   assert.equal(readRes.ok, true);
-  assert.match(readRes.message, /BTCUSDT/);
-  assert.match(readRes.message, /USDT spot proxy/);
-  assert.match(readRes.message, /\[FORMING\]/);
+  assert.match(readRes.message, /Provider: Binance/);
+  assert.match(readRes.message, /Exchange Symbol: BTCUSDT \(USDT spot proxy\)/);
+  assert.match(readRes.message, /Timeframe: 15M/);
+  assert.match(readRes.message, /Latest closed candle:/);
+  assert.match(readRes.message, /Forming candle status: PRESENT \(unclosed\)/);
+  assert.match(readRes.message, /LAST 5 CLOSED CANDLE\(S\)/);
+
+  // Test 3 prompt routes directly to verified draw_trade_setup with 1:3 ratio
+  const drawPromptIntent = classifyUserIntent("Draw a valid 1:3 risk-reward trade setup using the current chart snapshot.");
+  assert.equal(drawPromptIntent.intent, "draw_trade_setup");
+  assert.equal(drawPromptIntent.params.ratio, 3);
 });
 
 test("assertDataConsistency rejects Binance-vs-TwelveData, BTCUSDT-vs-BTC/USD, quote basis, and price divergence", () => {

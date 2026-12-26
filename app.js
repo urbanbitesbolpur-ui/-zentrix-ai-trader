@@ -576,8 +576,9 @@ function applyLiveTick(tick){
   $("chart-empty").style.display="none";chartHasData=true;
   $("chart-price").textContent=price.toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent=(liveCandlePartial?"LIVE CANDLE · PARTIAL SINCE CONNECTION":"LIVE CANDLE · STREAM BUILT")+" · "+new Date(timeMs).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-  $("feed-label").textContent="LIVE · "+tick.provider;
-  $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
+  const liveProvLabel=String(tick.provider||activeChartProvider||"DATA").toUpperCase();
+  $("feed-label").textContent="LIVE · "+liveProvLabel;
+  $("feed-pill").textContent="LIVE · "+liveProvLabel;$("feed-pill").className="pill good";
   $("feed-detail").textContent=tick.provider+" · "+tick.symbol+" · last tick "+Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000))+"s ago. Bid "+(tick.bid??"—")+" / Ask "+(tick.ask??"—")+". First candle after connecting is marked partial; live ticks are reference data, not execution prices.";
   if(latestAnalysis)latestAnalysis.stale=true;
   evaluateTrackedSetups(tick.symbol,liveCandle,true);
@@ -1172,23 +1173,23 @@ function restoreLiveStreamStatus(){
    $("feed-detail").textContent="Binance Public Vision stream · "+binSym+" "+activeTf+(age!==null?" · last update "+age+"s ago":" · connected")+". USDT spot proxy (no API key required).";
   }else{
    $("feed-label").textContent="BINANCE STREAM · NO RECENT KLINE";
-   $("feed-pill").textContent="NO RECENT TICK";$("feed-pill").className="pill warn";
+   $("feed-pill").textContent="BINANCE · IDLE";$("feed-pill").className="pill warn";
    $("feed-detail").textContent="The Binance WebSocket remains open, but no kline update arrived for "+age+"s. REST candles remain displayed.";
   }
   return true;
  }
  if(age===null){
-  $("feed-label").textContent="LIVE STREAM CONNECTED · WAITING FOR FIRST TICK";
-  $("feed-pill").textContent="STREAM CONNECTED";$("feed-pill").className="pill good";
+  $("feed-label").textContent="TWELVE DATA STREAM · WAITING FOR FIRST TICK";
+  $("feed-pill").textContent="TWELVE DATA · WAIT";$("feed-pill").className="pill good";
   $("feed-detail").textContent="The secure Twelve Data stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
  }else if(age<=30){
   $("feed-label").textContent="LIVE · TWELVE DATA";
-  $("feed-pill").textContent="LIVE TICKS";$("feed-pill").className="pill good";
+  $("feed-pill").textContent="LIVE · TWELVE DATA";$("feed-pill").className="pill good";
   $("feed-detail").textContent="Twelve Data live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
  }else{
-  $("feed-label").textContent="STREAM CONNECTED · NO RECENT TICK";
-  $("feed-pill").textContent="NO RECENT TICK";$("feed-pill").className="pill warn";
-  $("feed-detail").textContent="The WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
+  $("feed-label").textContent="TWELVE DATA STREAM · NO RECENT TICK";
+  $("feed-pill").textContent="TWELVE DATA · IDLE";$("feed-pill").className="pill warn";
+  $("feed-detail").textContent="The Twelve Data WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
  }
  return true;
 }

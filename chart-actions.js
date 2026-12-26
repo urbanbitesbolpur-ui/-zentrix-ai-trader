@@ -246,9 +246,9 @@ export function classifyUserIntent(rawPrompt, context = {}) {
     }
   }
 
-  // 6. Read candle / current price data directly from the active chart snapshot
-  if (/\b(read|show|list|give|what(?:'s| is| are))\b/.test(p) && /\b(last\s+\d+\s+candles?|latest\s+candle|current\s+candle|current\s+price|ohlc|candle\s+data|displayed\s+price|chart\s+price)\b/.test(p) && !/\banaly[sz]e|setup|trade\b/.test(p)) {
-    const countMatch = p.match(/last\s+(\d+)\s+candles?/);
+  // 6. Read / audit candle & current price data directly from the active chart snapshot
+  if (/\b(read|show|list|give|audit|report|what(?:'s| is| are))\b/.test(p) && /\b(last\s+\d+\s+(?:closed\s+)?candles?|latest\s+(?:closed\s+)?candle|current\s+(?:forming\s+)?candle|forming\s+candle|current\s+price|ohlc|candle\s+data|displayed\s+price|chart\s+price)\b/.test(p) && !/\banaly[sz]e|setup|trade\b/.test(p)) {
+    const countMatch = p.match(/last\s+(\d+)\s+(?:closed\s+)?candles?/);
     return { intent: "read_candle_data", params: { count: countMatch ? Math.min(20, Math.max(1, Number(countMatch[1]))) : 5 } };
   }
 
@@ -332,26 +332,31 @@ export function executeChartAction(classified, deps) {
     }
     const count = Math.min(20, Math.max(1, params.count || 5));
     const slice = snapshot.closedCandles.slice(-count);
-    const quoteTag = snapshot.providerSymbol && snapshot.providerSymbol !== snapshot.symbol
-      ? ` via ${snapshot.providerSymbol}${snapshot.quoteBasis ? ` (${snapshot.quoteBasis})` : ""}`
-      : "";
+    const lastClosed = snapshot.lastClosedCandle;
+    const fmtTs = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
     const lines = [
-      `${snapshot.symbol}${quoteTag} · ${snapshot.timeframe.toUpperCase()} · Provider: ${snapshot.provider} · Status: ${snapshot.sourceStatus.toUpperCase()}`,
+      `Symbol: ${snapshot.symbol}`,
+      `Provider: ${snapshot.provider}`,
+      `Exchange Symbol: ${snapshot.providerSymbol || snapshot.symbol}${snapshot.quoteBasis ? ` (${snapshot.quoteBasis})` : ""}`,
+      `Timeframe: ${snapshot.timeframe.toUpperCase()}`,
+      `Status: ${snapshot.sourceStatus.toUpperCase()}`,
       `Latest displayed price: ${formatPrice(snapshot.latestPrice)} (${snapshot.latestPriceKind.replace(/_/g, " ")})`,
-      `Closed candles: ${snapshot.barCount}${snapshot.formingCandle ? " · Forming candle present (unclosed)" : ""}`,
+      lastClosed
+        ? `Latest closed candle: ${fmtTs(lastClosed.time)} · O ${formatPrice(lastClosed.open)} · H ${formatPrice(lastClosed.high)} · L ${formatPrice(lastClosed.low)} · C ${formatPrice(lastClosed.close)}`
+        : "Latest closed candle: unavailable",
+      snapshot.formingCandle
+        ? `Forming candle status: PRESENT (unclosed) · ${fmtTs(snapshot.formingCandle.time)} · O ${formatPrice(snapshot.formingCandle.open)} · H ${formatPrice(snapshot.formingCandle.high)} · L ${formatPrice(snapshot.formingCandle.low)} · C ${formatPrice(snapshot.formingCandle.close)}`
+        : "Forming candle status: NONE / unavailable",
+      `Closed candles loaded: ${snapshot.barCount}`,
       "",
       `LAST ${slice.length} CLOSED CANDLE(S)`,
-      ...slice.map((b) => `- ${new Date(b.time * 1000).toISOString().slice(0, 16).replace("T", " ")}Z · O ${formatPrice(b.open)} · H ${formatPrice(b.high)} · L ${formatPrice(b.low)} · C ${formatPrice(b.close)}`),
+      ...slice.map((b) => `- ${fmtTs(b.time)} · O ${formatPrice(b.open)} · H ${formatPrice(b.high)} · L ${formatPrice(b.low)} · C ${formatPrice(b.close)}`),
     ];
-    if (snapshot.formingCandle) {
-      const f = snapshot.formingCandle;
-      lines.push(`- [FORMING] O ${formatPrice(f.open)} · H ${formatPrice(f.high)} · L ${formatPrice(f.low)} · C ${formatPrice(f.close)}`);
-    }
     return {
       ok: true,
       intent,
       status: "executed",
-      title: "VERIFIED CHART CANDLE DATA",
+      title: "VERIFIED CHART SNAPSHOT AUDIT",
       message: lines.join("\n"),
     };
   }

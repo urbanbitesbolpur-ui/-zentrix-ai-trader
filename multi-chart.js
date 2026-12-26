@@ -486,8 +486,10 @@ export function createMultiChartManager({
       panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
 
       const freshState = snapshot.sourceStatus.toUpperCase();
-      panel.freshness = freshState;
-      panel.statusEl.textContent = freshState;
+      const shortProv = panel.provider === "OANDA" ? "OANDA" : "TWELVE DATA";
+      panel.freshness = `${shortProv} ${freshState}`;
+      panel.statusEl.textContent = `${shortProv} · ${freshState}`;
+      panel.statusEl.title = `${panel.provider} · ${snapshot.providerSymbol}${snapshot.quoteBasis ? " · " + snapshot.quoteBasis : ""}${snapshot.lastClosedCandle ? " · last closed " + new Date(snapshot.lastClosedCandle.time * 1000).toISOString() : ""}`;
       panel.statusEl.className = "mc-badge " + (snapshot.isFresh ? "good" : snapshot.sourceStatus === "aging" ? "warn" : "bad");
 
       panel.analysis = analyzeTimeframe(snapshot.closedCandles, reqTf, { skipFreshness: false });
@@ -625,9 +627,11 @@ export function createMultiChartManager({
       p.lastPrice = p.snapshot.latestPrice;
       p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      p.statusEl.textContent = p.provider === "Binance" ? "LIVE · BIN" : "LIVE";
+      const provTag = p.provider === "Binance" ? "BINANCE" : p.provider === "OANDA" ? "OANDA" : "TWELVE DATA";
+      p.statusEl.textContent = `LIVE · ${provTag}`;
+      p.statusEl.title = `${p.provider} · ${p.snapshot?.providerSymbol || p.symbol}${p.snapshot?.quoteBasis ? " · " + p.snapshot.quoteBasis : ""}`;
       p.statusEl.className = "mc-badge good";
-      p.freshness = p.provider === "Binance" ? "BINANCE LIVE" : "LIVE";
+      p.freshness = `${provTag} LIVE`;
       p.emptyEl.style.display = "none";
       renderPanelOverlays(p);
     }
