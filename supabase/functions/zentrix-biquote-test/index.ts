@@ -96,7 +96,7 @@ Deno.serve(async (req: Request) => {
       limitations: [
         "BiQuote states its prices are indicative and may differ from OANDA:XAUUSD.",
         "Its FX/CFD volume fields are not exchange volume or order-flow data.",
-        "This diagnostic does not write to market_data or affect the active Twelve Data feed.",
+        "This diagnostic does not write to market_data or affect the active fastFOREX feed.",
       ],
       checked_at: new Date().toISOString(),
     });
