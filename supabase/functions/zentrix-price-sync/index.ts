@@ -263,7 +263,7 @@ Deno.serve(async (req: Request) => {
               const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
               const allBaseRows: any[] = [];
               let pageEnd: string | null = null;
-              for (let page = 0; page < 5; page++) {
+              for (let page = 0; page < 10; page++) {
                 const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
                 if (pageEnd) q.set("end", pageEnd);
                 const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, {
