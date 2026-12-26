@@ -670,7 +670,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
+  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":activeChartProvider==="fastFOREX"?"fastFOREX BID candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -679,10 +679,11 @@ async function loadChart(){
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
   const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
-  activeChartProvider=hasOanda?"OANDA":"Twelve Data";
-  if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
+  activeChartProvider=symbol==="XAUUSD"?"fastFOREX":hasOanda?"OANDA":"Twelve Data";
+  $("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":activeChartProvider==="fastFOREX"?"fastFOREX BID candles":"Twelve Data history + live ticks");
+  if(activeChartProvider!=="Twelve Data"&&liveMarketSocket)closeLiveMarketStream(false);
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
-  $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol;
+  $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol==="XAUUSD"&&activeChartProvider==="fastFOREX"?"fastFOREX:XAUUSD":symbol;
   updateCandleClockProvider();
   const seen=new Set();
   const rows=providerRows.filter(r=>{
@@ -746,14 +747,14 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       return data;
     }catch(err){
       const message=err.message||"Unknown error";
-      const oandaSetupMissing=message==="OANDA_API_TOKEN_MISSING";
-      if(oandaSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent=oandaSetupMissing?"OANDA FEED NEEDS SETUP":"SYNC PAUSED";
-      $("feed-detail").textContent=oandaSetupMissing
-        ?"Gold is reserved for OANDA:XAUUSD. Add OANDA_API_TOKEN in Supabase Edge Function secrets; no Twelve Data candles or ticks will be substituted for the OANDA feed."
+      const fastForexSetupMissing=message==="FASTFOREX_API_KEY_MISSING";
+      if(fastForexSetupMissing)syncBlockedUntil=0;else syncBlockedUntil=Date.now()+180000;
+      $("feed-label").textContent=fastForexSetupMissing?"FASTFOREX FEED NEEDS SETUP":"SYNC PAUSED";
+      $("feed-detail").textContent=fastForexSetupMissing
+        ?"XAUUSD is configured to use fastFOREX only. Add FASTFOREX_API_KEY in Supabase Edge Function secrets; no Twelve Data or OANDA candles will be substituted."
         :"The configured market-data provider refresh failed. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain available with their original timestamps.";
-      if(reason==="manual")addMessage("assistant","DATA FEED",oandaSetupMissing
-        ?"OANDA:XAUUSD is ready for the OANDA feed adapter, but its server-side API token has not been added yet. Add OANDA_API_TOKEN in Supabase Edge Function secrets. Do not paste the token into this chat."
+      if(reason==="manual")addMessage("assistant","DATA FEED",fastForexSetupMissing
+        ?"The fastFOREX gold feed is not configured yet. Add FASTFOREX_API_KEY in Supabase Edge Function secrets. Do not paste the token into this chat."
         :"The configured market-data provider could not refresh. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
