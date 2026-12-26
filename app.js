@@ -1038,11 +1038,11 @@ async function loadChart(){
   if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
-  const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
-  activeChartProvider=hasOanda?"OANDA":"fastFOREX";
-  if(activeChartProvider==="OANDA"&&liveMarketSocket)closeLiveMarketStream(false);
-  const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"fastFOREX")===activeChartProvider);
-  $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol;
+  // FastFOREX is authoritative for FX and metals. Ignore legacy OANDA rows
+  // so a cached historical provider cannot silently override the selected feed.
+  activeChartProvider="fastFOREX";
+  const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"fastFOREX")==="fastFOREX");
+  $("chart-symbol").textContent=symbol;
   updateCandleClockProvider();
   const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
   activeSnapshot=buildMarketDataSnapshot({
