@@ -95,13 +95,21 @@ async function fetchFastForexSeries(
       headers: { "X-API-Key": apiKey, Accept: "application/json" },
       signal: AbortSignal.timeout(12_000),
     });
-    const payload = await response.json();
+    const responseBody = await response.text();
+    let payload: any = null;
+    try { payload = JSON.parse(responseBody); } catch { /* retain a safe text diagnostic below */ }
     if (!response.ok || !Array.isArray(payload?.results)) {
       const reason = response.status === 401 ? "API key rejected; check FASTFOREX_API_KEY"
         : response.status === 403 ? "this account plan does not include the requested OHLC endpoint; FX minute/hour candles and metals history require Premium after the 7-day full-access trial"
         : response.status === 429 ? "request limit reached; check FastForex usage and retry later"
+        : response.status === 400 ? "request rejected by provider"
         : "provider request failed";
-      throw new Error("fastFOREX " + reason + " (HTTP " + response.status + ").");
+      const providerDetail = payload?.error?.message ?? payload?.error ?? payload?.message ?? payload?.detail ?? responseBody;
+      const safeDetail = String(providerDetail || "No provider error detail returned.")
+        .replace(/api_key=([^&\\s]+)/gi, "api_key=[redacted]")
+        .replace(/(X-API-Key\\s*[:=]\\s*)[^,\\s]+/gi, "$1[redacted]")
+        .slice(0, 220);
+      throw new Error("fastFOREX " + reason + " (HTTP " + response.status + ", " + symbol + " " + interval + "): " + safeDetail);
     }
     const rawRows = payload.results;
     if (!rawRows.length) break;
