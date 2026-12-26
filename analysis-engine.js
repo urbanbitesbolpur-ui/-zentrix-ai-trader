@@ -1,4 +1,5 @@
 import { STRATEGY_CONFIG } from "./strategy-config.js";
+import { buildKnowledgeContext } from "./knowledge-modules.js";
 
 /**
  * ZENTRIX AI Trading — Deterministic Market Analysis Engine (Client & Test Runtime)
@@ -1281,6 +1282,11 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   // Strip private _series before returning plain JSON-safe object
   const { _series, ...cleanIndicators } = indicators;
+  const knowledge = buildKnowledgeContext({
+    bars, timeframe, pivots, indicators,
+    supportResistance: srZones, fvgs: fvgs.active,
+    orderBlocks: orderBlocks.active, sweeps: structureInfo.sweeps,
+  });
 
   return {
     timeframe,
@@ -1323,6 +1329,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     supportResistance: srZones,
     trendlines,
     candlestickPatterns: patterns,
+    knowledge,
     breakoutRetest,
     indicators: cleanIndicators,
     drawings,
