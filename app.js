@@ -678,9 +678,9 @@ async function loadChart(){
     .order("observed_at",{ascending:false}).limit(1000);
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
-  const hasFastForex=storedRows.some(r=>r.raw_metadata?.provider_name==="fastFOREX");
   const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
   activeChartProvider=symbol==="XAUUSD"?"fastFOREX":hasOanda?"OANDA":"Twelve Data";
+  $("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":activeChartProvider==="fastFOREX"?"fastFOREX BID candles":"Twelve Data history + live ticks");
   if(activeChartProvider!=="Twelve Data"&&liveMarketSocket)closeLiveMarketStream(false);
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
   $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol==="XAUUSD"&&activeChartProvider==="fastFOREX"?"fastFOREX:XAUUSD":symbol;
