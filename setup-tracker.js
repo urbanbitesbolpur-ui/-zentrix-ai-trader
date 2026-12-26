@@ -208,10 +208,10 @@ export function evaluateSetupAgainstCandle(setup, candle, options = {}) {
     const nextIndex = reached.length;
     const nextTarget = setup.targets?.[nextIndex];
     if (nextTarget && Number.isFinite(Number(nextTarget.price)) && (isLong ? high >= Number(nextTarget.price) : low <= Number(nextTarget.price))) {
-      const nextStatus = nextIndex >= 2 ? "target_3_reached" : nextIndex === 1 ? "target_2_reached" : "target_1_reached";
+      const nextStatus = setup.targets.length === 1 ? "target_reached" : nextIndex >= 2 ? "target_3_reached" : nextIndex === 1 ? "target_2_reached" : "target_1_reached";
       const updated = transitionSetup({ ...setup, reached_targets: [...reached, nextTarget.label || `TP${nextIndex + 1}`] }, nextStatus,
         `Market candle reached ${nextTarget.label || `TP${nextIndex + 1}`} (${nextTarget.price}).`, nowIso, "live_monitored");
-      return { changed: true, setup: nextIndex >= 2 ? transitionSetup(updated, "completed", "All configured targets reached.", nowIso, "live_monitored") : updated };
+      return { changed: true, setup: nextIndex >= setup.targets.length - 1 && setup.targets.length > 1 ? transitionSetup(updated, "completed", "All configured targets reached.", nowIso, "live_monitored") : updated };
     }
     return { changed: setup.monitoring_state !== "live_monitored", setup: { ...setup, monitoring_state: "live_monitored" } };
   }
