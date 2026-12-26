@@ -255,21 +255,36 @@ Deno.serve(async (req: Request) => {
           // Other chart intervals are aggregated only from complete consecutive source candles.
           const baseTimeframe = ["5m", "15m", "30m"].includes(f.timeframe) ? "1m" : f.timeframe === "4h" ? "1h" : f.timeframe;
           const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
-          const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
-          const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, { headers: { "X-API-Key": fastForexKey, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-          const payload = await res.json();
-          if (!res.ok || !Array.isArray(payload.results)) {
-            throw new Error("fastFOREX " + f.timeframe + " request failed (" + res.status + "): " + String(payload?.error ?? payload?.message ?? "invalid response").slice(0, 200));
-          }
           const baseMs = baseTimeframe === "1m" ? 60000 : baseTimeframe === "1h" ? 3600000 : 86400000;
-          const baseRows = payload.results.map((v: any) => {
-            const openTime = Date.parse(String(v.dtm ?? ""));
-            const closeTime = openTime + baseMs;
-            const o = Number(v.o), h = Number(v.h), l = Number(v.l), c = Number(v.c);
-            const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) &&
-              h >= Math.max(o, c, l) && l <= Math.min(o, c, h) && closeTime <= Date.now();
-            return { ok, openTime, closeTime, o, h, l, c, timezone: "UTC · fastFOREX" };
-          }).filter((row: any) => row.ok);
+          const interval = baseTimeframe === "1m" ? "PT1M" : baseTimeframe === "1h" ? "PT1H" : "P1D";
+          const allBaseRows: any[] = [];
+          let pageEnd: string | null = null;
+          for (let page = 0; page < 5; page++) {
+            const q = new URLSearchParams({ instrument: "XAUUSD", interval, limit: "100", dtmfmt: "ISO" });
+            if (pageEnd) q.set("end", pageEnd);
+            const res = await fetch("https://api.fastforex.io/metals/ohlc/time-series?" + q, {
+              headers: { "X-API-Key": fastForexKey, Accept: "application/json" },
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await res.json();
+            if (!res.ok || !Array.isArray(payload.results)) {
+              throw new Error("fastFOREX " + f.timeframe + " request failed (" + res.status + "): " + String(payload?.error ?? payload?.message ?? "invalid response").slice(0, 200));
+            }
+            const pageRows = payload.results.map((v: any) => {
+              const openTime = Date.parse(String(v.dtm ?? ""));
+              const closeTime = openTime + baseMs;
+              const o = Number(v.o), h = Number(v.h), l = Number(v.l), c = Number(v.c);
+              const ok = [openTime, closeTime, o, h, l, c].every(Number.isFinite) &&
+                h >= Math.max(o, c, l) && l <= Math.min(o, c, h) && closeTime <= Date.now();
+              return { ok, openTime, closeTime, o, h, l, c, timezone: "UTC · fastFOREX" };
+            }).filter((row: any) => row.ok);
+            allBaseRows.push(...pageRows);
+            if (payload.results.length < 100 || !pageRows.length) break;
+            const oldest = Math.min(...pageRows.map((row: any) => row.openTime));
+            pageEnd = new Date(oldest - 1).toISOString();
+          }
+          const baseRows = [...new Map(allBaseRows.map(row => [row.openTime, row])).values()]
+            .sort((a, b) => a.openTime - b.openTime);
           if (baseTimeframe === f.timeframe) normalized = baseRows;
           else {
             const groups = new Map<number, any[]>();
