@@ -22,6 +22,16 @@ import {
   setupToChartDrawing,
 } from "./setup-tracker.js";
 import { createMultiChartManager } from "./multi-chart.js";
+import {
+  validateClosedCandles,
+  buildMarketDataSnapshot,
+  assertDataConsistency,
+  buildCompactAIContext,
+} from "./market-data-contract.js";
+import {
+  classifyUserIntent,
+  executeChartAction,
+} from "./chart-actions.js";
 
 const $ = id => document.getElementById(id);
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -29,10 +39,10 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
 let activeConversationId=null, chatConversations=[], chatSaveTimer=null, chatRestoreInProgress=false;
-let aiOverlaySelection=[],aiStructureDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
+let aiOverlaySelection=[],aiStructureDrawings=[],aiActionDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="Twelve Data";
 let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null,liveStreamConnectedAtMs=0;
-let enabledLayers=new Set(DEFAULT_ENABLED_LAYERS), currentBars=[], localMtfAnalysis=null, lastHitBoxes=[], hoveredDrawingId=null;
+let enabledLayers=new Set(DEFAULT_ENABLED_LAYERS), currentBars=[], activeSnapshot=null, localMtfAnalysis=null, lastHitBoxes=[], lastRenderedIds=new Set(), hoveredDrawingId=null, chartLoadGeneration=0;
 let cursorState=null, pinnedCursor=null, multiChart=null, setupFilter="all", plottedSetupDrawings=[], mtfBarsCache={};
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={...TIMEFRAME_SECONDS};
@@ -135,68 +145,35 @@ function updateMtfMatrixUI(analysis){
  }else if(cond){cond.classList.add("hidden");}
 }
 function buildConversationChartContext(symbol){
- // Allow-listed plain-data snapshot only. Never serialize Lightweight Charts objects or DOM nodes.
  const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
  const targetSymbol=mcSnap?.symbol||symbol;
  const targetTf=mcSnap?.timeframe||activeTf;
- const a=latestAnalysis?.symbol===targetSymbol?(latestAnalysis.analysis||{}):(localMtfAnalysis?.symbol===targetSymbol?localMtfAnalysis:{});
- const frames=a.timeframes||{},compactFrames={};
+ const snap=mcSnap?.snapshot
+  ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
+  ||buildMarketDataSnapshot({symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle});
  const finite=(v)=>typeof v==="number"&&Number.isFinite(v)?v:null;
  const text=(v,max=120)=>typeof v==="string"?v.slice(0,max):null;
- const safeZone=(v)=>v&&typeof v==="object"?{low:finite(v.low),high:finite(v.high),direction:text(v.direction),status:text(v.status)}:null;
- for(const tf of ["1m","5m","15m","30m","1h","4h","1d"]){
-  const f=frames[tf];if(!f||typeof f!=="object")continue;
-  compactFrames[tf]={direction:text(f.direction)||"none",priorTrend:text(f.priorTrend),marketCondition:text(f.marketCondition?.label),lastClose:finite(f.lastClose),rangeHigh:finite(f.rangeHigh),midpoint:finite(f.midpoint),rangeLow:finite(f.rangeLow),premiumDiscount:text(f.premiumDiscount),bullishBos:!!f.bullishBos,bearishBos:!!f.bearishBos,bullishMss:!!f.bullishMss,bearishMss:!!f.bearishMss,sweepLow:!!f.sweepLow,sweepHigh:!!f.sweepHigh,fvg:safeZone(f.fvg),orderBlock:safeZone(f.orderBlock),patterns:Array.isArray(f.candlestickPatterns)?f.candlestickPatterns.slice(0,3).map(p=>text(p.name,40)):[]};
- }
- const chartSymbol=mcSnap?.symbol||$("chart-symbol")?.dataset?.loadedSymbol||selectedSymbol();
- const chartTf=mcSnap?.timeframe||$("chart-symbol")?.dataset?.loadedTf||activeTf;
- const chartMatches=mcSnap?mcSnap.barCount>0:(chartSymbol===targetSymbol&&chartTf===targetTf&&chartHasData&&candleSeries);
- let lastBar=null;try{lastBar=mcSnap?mcSnap.bars.at(-1):chartMatches?candleSeries.data().at(-1):null;}catch(_){lastBar=null;}
- const displayedPrice=Number($("chart-price")?.textContent?.replace(/,/g,""));
- const chartPrice=mcSnap?.lastPrice??(lastBar&&Number.isFinite(Number(lastBar.close))?Number(lastBar.close):Number.isFinite(displayedPrice)?displayedPrice:null);
- const rawTime=lastBar?.time;let candleTime=null;try{candleTime=typeof rawTime==="number"?new Date(rawTime*1000).toISOString():typeof rawTime==="string"?rawTime:null;}catch(_){}
  let viewport=null;
  try{
   const vis=mcSnap?.visibleRange||(chart?.timeScale?.().getVisibleRange?.());
-  const visBars=mcSnap?.bars||currentBars;
+  const visBars=mcSnap?.bars||snap.chartCandles||[];
   if(vis&&Array.isArray(visBars)&&visBars.length){
    const inside=visBars.filter(b=>b.time>=Number(vis.from)&&b.time<=Number(vis.to));
    viewport={from:finite(Number(vis.from)),to:finite(Number(vis.to)),visible_bars:inside.length,visible_high:inside.length?Math.max(...inside.map(b=>b.high)):null,visible_low:inside.length?Math.min(...inside.map(b=>b.low)):null};
   }
  }catch(_){}
  const activeCursor=pinnedCursor||cursorState||mcSnap?.cursor||null;
- const cursorContext=activeCursor?{pinned:Boolean(pinnedCursor),symbol:text(activeCursor.symbol||chartSymbol,30),timeframe:text(activeCursor.timeframe||chartTf,10),price:finite(activeCursor.price),time:finite(activeCursor.time),time_ist:activeCursor.time?kolkataDate(activeCursor.time,true)+" IST":null,candle:activeCursor.candle?{open:finite(activeCursor.candle.open),high:finite(activeCursor.candle.high),low:finite(activeCursor.candle.low),close:finite(activeCursor.candle.close)}:null}:null;
- const safeDrawings=userDrawings.slice(-15).map(d=>({type:text(d.type,24),label:text(d.label||d.text,60),points:Array.isArray(d.points)?d.points.slice(0,2).map(pt=>({time:finite(pt.time),price:finite(pt.price)})):[]}));
- const activeFrame=frames[targetTf];
- const safeAiOverlays=activeFrame?.drawings?activeFrame.drawings.filter(d=>enabledLayers.has(d.layer)).slice(0,18).map(d=>({type:text(d.type,24),label:text(d.label,48),direction:text(d.direction,12),status:text(d.status,24),price:finite(d.price),priceLow:finite(d.priceLow),priceHigh:finite(d.priceHigh),evidence:text(d.evidence,140)})):[];
- return {
-  symbol:text(targetSymbol,30),
-  active_timeframe:text(targetTf,10),
-  layout_mode:multiChart?.isActive()?"four_chart":"single_chart",
-  multi_chart_panels:multiChart?.isActive()?multiChart.getAllSnapshots():null,
-  chart:{
-   open:!!chartMatches,
-   chart_symbol:text(chartSymbol,30),
-   chart_timeframe:text(chartTf,10),
-   last_displayed_price:finite(chartPrice),
-   last_candle_time:candleTime,
-   price_source:text(mcSnap?.provider||activeChartProvider,50),
-   price_label:text($("chart-time")?.textContent,100),
-   feed_status:text(mcSnap?.freshness||$("feed-label")?.textContent,100),
-   live_tick_age_seconds:liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null,
-   viewport,
-  },
+ const cursorContext=activeCursor?{pinned:Boolean(pinnedCursor),symbol:text(activeCursor.symbol||targetSymbol,30),timeframe:text(activeCursor.timeframe||targetTf,10),price:finite(activeCursor.price),time:finite(activeCursor.time),time_ist:activeCursor.time?kolkataDate(activeCursor.time,true)+" IST":null,candle:activeCursor.candle?{open:finite(activeCursor.candle.open),high:finite(activeCursor.candle.high),low:finite(activeCursor.candle.low),close:finite(activeCursor.candle.close)}:null}:null;
+ return buildCompactAIContext(snap,{
+  layoutMode:multiChart?.isActive()?"four_chart":"single_chart",
+  multiChartPanels:multiChart?.isActive()?multiChart.getAllSnapshots():null,
+  activeAnalysis:localMtfAnalysis?.symbol===targetSymbol?localMtfAnalysis:null,
+  serverAnalysis:latestAnalysis?.symbol===targetSymbol?latestAnalysis:null,
+  viewport,
   cursor:cursorContext,
-  user_drawings:safeDrawings,
-  active_ai_overlays:safeAiOverlays,
-  decision:text(latestAnalysis?.symbol===targetSymbol?(latestAnalysis.decision||a.decision||"NO_TRADE"):(a.decision||"NO_TRADE")),
-  grade:text(latestAnalysis?.symbol===targetSymbol?(latestAnalysis.grade||a.grade||null):(a.grade||null)),
-  score:finite(latestAnalysis?.symbol===targetSymbol?(latestAnalysis.score??a.score??null):(a.score??null)),
-  confidence:text(a.confidence||null,24),
-  evidence_tier:text(a.evidence_tier||null,32),
-  data_quality:text(latestAnalysis?.symbol===targetSymbol?(latestAnalysis.data_quality||null):(a.data_quality||null)),
-  timeframes:compactFrames,
- };
+  userDrawings,
+  aiActionDrawings:aiActionDrawings.filter(d=>d.symbol===targetSymbol),
+ });
 }
 async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
  const model=selectedOpenRouterModel(),chart_context=buildConversationChartContext(symbol);
@@ -281,7 +258,7 @@ async function persistCurrentChat(){
  const firstUser=messages.find(row=>row.role==="user");
  const state={
   version:1,symbol:selectedSymbol(),active_timeframe:activeTf,
-  user_drawings:userDrawings,ai_structure_drawings:aiStructureDrawings,
+  user_drawings:userDrawings,ai_structure_drawings:aiStructureDrawings,ai_action_drawings:aiActionDrawings,
   ai_overlay_selection:aiOverlaySelection,overlays_enabled:overlaysEnabled,
   latest_analysis:latestAnalysis
  };
@@ -345,6 +322,7 @@ async function loadConversation(conversationId){
   }catch(_){userDrawings=[];}
  }
  aiStructureDrawings=Array.isArray(state.ai_structure_drawings)?state.ai_structure_drawings:[];
+ aiActionDrawings=Array.isArray(state.ai_action_drawings)?state.ai_action_drawings:[];
  aiOverlaySelection=Array.isArray(state.ai_overlay_selection)?state.ai_overlay_selection:[];
  overlaysEnabled=state.overlays_enabled===true;
  latestAnalysis=state.latest_analysis?{...state.latest_analysis,stale:true}:null;
@@ -419,21 +397,28 @@ function scheduleLiveReconnect(symbol,generation){
   const delay=Math.min(15000,1000*Math.pow(2,Math.min(liveReconnectAttempt++,4)));
   liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
 }
-function connectLiveMarketStream(){
-  if(!currentSession||!currentSession.access_token||document.visibilityState==="hidden"||liveStreamBlocked)return;
+async function connectLiveMarketStream(){
+  if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
   if(activeChartProvider==="OANDA"){
     closeLiveMarketStream(false);
-    $("feed-label").textContent=activeChartProvider==="OANDA"?"OANDA CANDLES · NO MIXED LIVE FEED":"OANDA GOLD FEED REQUIRED";
+    $("feed-label").textContent="OANDA CANDLES · NO MIXED LIVE FEED";
     $("feed-detail").textContent="The selected OANDA candle feed does not use the Twelve Data tick stream. The candle clock follows the selected candle timestamps.";
     return;
   }
   if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
+  // Refresh JWT before opening/reconnecting WS so expired tokens do not cause 401 loops.
+  let accessToken=currentSession.access_token;
+  try{
+    const {data}=await supabase.auth.getSession();
+    if(data?.session?.access_token){currentSession=data.session;accessToken=data.session.access_token;}
+  }catch(_){}
+  if(!accessToken||symbol!==selectedSymbol()||document.visibilityState==="hidden"||liveStreamBlocked)return;
   closeLiveMarketStream(false);
   const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol);
   liveStreamSymbol=symbol;liveCandle=null;liveStreamConnectedAtMs=0;
   try{
-    const ws=new WebSocket(socketUrl,["jwt-"+currentSession.access_token]);liveMarketSocket=ws;
+    const ws=new WebSocket(socketUrl,["jwt-"+accessToken]);liveMarketSocket=ws;
     $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
     $("feed-detail").textContent="Authenticating a private Twelve Data stream for "+symbol+". Provider credentials remain server-side.";
     ws.onopen=()=>{if(generation!==liveStreamGeneration)return;liveReconnectAttempt=0;};
@@ -481,7 +466,7 @@ function applyLiveTick(tick){
   const lastLoaded=barTimes.length?barTimes[barTimes.length-1]:0;
   if(bucket<lastLoaded)return;
   if(!liveCandle||bucket>liveCandle.time){
-    liveCandle={time:bucket,open:price,high:price,low:price,close:price};
+    liveCandle={time:bucket,open:price,high:price,low:price,close:price,closed:false};
     liveCandlePartial=liveStreamConnectedAtMs>bucket*1000;
   }else if(bucket===liveCandle.time){
     liveCandle.high=Math.max(liveCandle.high,price);
@@ -489,11 +474,18 @@ function applyLiveTick(tick){
     liveCandle.close=price;
   }else return;
   try{
-    candleSeries.update(liveCandle);
+    candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});
     if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
-    if(!currentBars.length||bucket>currentBars[currentBars.length-1].time)currentBars.push({...liveCandle});
-    else if(currentBars[currentBars.length-1].time===bucket)currentBars[currentBars.length-1]={...liveCandle};
   }catch(_){return;}
+  // Keep closed candles strictly separate from the live forming candle in activeSnapshot
+  activeSnapshot=buildMarketDataSnapshot({
+    symbol:selectedSymbol(),
+    timeframe:activeTf,
+    provider:activeChartProvider,
+    closedCandles:currentBars,
+    formingCandle:{...liveCandle,partial:liveCandlePartial},
+    liveTick:{symbol:tick.symbol,price,receivedAtMs:liveLastTickAt},
+  });
   $("chart-empty").style.display="none";chartHasData=true;
   $("chart-price").textContent=price.toLocaleString("en-US",{maximumFractionDigits:6});
   $("chart-time").textContent=(liveCandlePartial?"LIVE CANDLE · PARTIAL SINCE CONNECTION":"LIVE CANDLE · STREAM BUILT")+" · "+new Date(timeMs).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
@@ -571,7 +563,27 @@ function setDrawingTool(tool){
  drawChartOverlays();
 }
 function chartPointFromEvent(e){const r=overlayCanvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,t=chart.timeScale().coordinateToTime(x),price=candleSeries.coordinateToPrice(y);if(t==null||!Number.isFinite(Number(price)))return null;return {time:typeof t==="number"?t:Math.floor(Date.UTC(t.year,t.month-1,t.day)/1000),price:Number(price),x,y};}
-function nearestDrawingAnchor(p){let best=null;const consider=(d,index,dist)=>{if(dist<16&&(!best||dist<best.dist))best={id:d.id,index,dist};};for(const d of userDrawings){const pts=d.points||[],coords=pts.map(a=>({x:chart.timeScale().timeToCoordinate(a.time),y:candleSeries.priceToCoordinate(a.price)}));for(let i=0;i<coords.length;i++){const q=coords[i];if(q.x!=null&&q.y!=null)consider(d,i,Math.hypot(q.x-p.x,q.y-p.y));}if(d.type==="horizontal"&&coords[0]?.y!=null)consider(d,0,Math.abs(coords[0].y-p.y));if(d.type==="zone"&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){const x1=Math.min(coords[0].x,coords[1].x),x2=Math.max(coords[0].x,coords[1].x),y1=Math.min(coords[0].y,coords[1].y),y2=Math.max(coords[0].y,coords[1].y);if(p.x>=x1&&p.x<=x2&&p.y>=y1&&p.y<=y2)consider(d,0,0);}if(d.type==="trendline"&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){const a=coords[0],b=coords[1],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy,u=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;consider(d,u<.5?0:1,Math.hypot(p.x-(a.x+u*dx),p.y-(a.y+u*dy)));}}return best;}
+function nearestDrawingAnchor(p){
+ let best=null;
+ const consider=(d,index,dist)=>{if(dist<18&&(!best||dist<best.dist))best={id:d.id,index,dist};};
+ const ts=chart.timeScale();
+ for(const d of userDrawings){
+  const pts=d.points||[];
+  const coords=pts.map(a=>({x:ts.timeToCoordinate(snapTimestampToBar(a.time,barTimes)),y:candleSeries.priceToCoordinate(a.price)}));
+  for(let i=0;i<coords.length;i++){const q=coords[i];if(q.x!=null&&q.y!=null)consider(d,i,Math.hypot(q.x-p.x,q.y-p.y));}
+  if(d.type==="horizontal"&&coords[0]?.y!=null)consider(d,0,Math.abs(coords[0].y-p.y));
+  if(d.type==="vertical"&&coords[0]?.x!=null)consider(d,0,Math.abs(coords[0].x-p.x));
+  if((d.type==="zone"||d.type==="rr_long"||d.type==="rr_short")&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){
+   const x1=Math.min(coords[0].x,coords[1].x),x2=Math.max(coords[0].x,coords[1].x),y1=Math.min(coords[0].y,coords[1].y),y2=Math.max(coords[0].y,coords[1].y);
+   if(p.x>=x1-4&&p.x<=x2+4&&p.y>=y1-4&&p.y<=y2+4)consider(d,0,Math.hypot(p.x-coords[0].x,p.y-coords[0].y)<Math.hypot(p.x-coords[1].x,p.y-coords[1].y)?0:1);
+  }
+  if((d.type==="trendline"||d.type==="arrow"||d.type==="measure"||d.type==="fib")&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){
+   const a=coords[0],b=coords[1],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy,u=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
+   consider(d,u<.5?0:1,Math.hypot(p.x-(a.x+u*dx),p.y-(a.y+u*dy)));
+  }
+ }
+ return best;
+}
 function finishUserDrawing(){if(!drawingDraft)return;userDrawings.push({id:"ud-"+Date.now()+"-"+(++drawIdCounter),type:drawingDraft.type,points:drawingDraft.points.slice(0,2),text:drawingDraft.text,color:"#b8f58a"});selectedUserDrawingId=userDrawings[userDrawings.length-1].id;drawingDraft=null;saveUserDrawings();drawChartOverlays();}
 function onDrawingPointerDown(e){if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;const p=chartPointFromEvent(e);if(!p)return;e.preventDefault();overlayCanvas.setPointerCapture?.(e.pointerId);
  if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index}:null;drawChartOverlays();return;}
@@ -865,15 +877,19 @@ function runLocalAnalysisForActiveChart(announce=false){
 }
 async function loadChart(){
   if(!currentSession)return;
+  const reqGen=++chartLoadGeneration;
+  const symbol=selectedSymbol(),tf=activeTf;
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const symbol=selectedSymbol();$("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[activeTf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
+  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+(activeChartProvider==="OANDA"?"OANDA midpoint candles":"Twelve Data history + live ticks");
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
-    .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
+    .eq("instrument_symbol",symbol).eq("timeframe",tf)
     .order("observed_at",{ascending:false}).limit(1000);
+  // Ignore stale async response if user switched symbol or timeframe mid-flight
+  if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
   const hasOanda=storedRows.some(r=>r.raw_metadata?.provider_name==="OANDA");
@@ -882,33 +898,43 @@ async function loadChart(){
   const providerRows=storedRows.filter(r=>(r.raw_metadata?.provider_name||"Twelve Data")===activeChartProvider);
   $("chart-symbol").textContent=symbol==="XAUUSD"&&activeChartProvider==="OANDA"?"OANDA:XAUUSD":symbol;
   updateCandleClockProvider();
-  const seen=new Set();
-  const rows=providerRows.filter(r=>{
-    const t=candleOpenTime(r,activeTf),o=Number(r.open_price),h=Number(r.high_price),l=Number(r.low_price),c=Number(r.close_price);
-    const valid=Number.isFinite(t)&&[o,h,l,c].every(Number.isFinite)&&h>=Math.max(o,c,l)&&l<=Math.min(o,c,h);
-    const trusted=r.quality_status==="valid"&&!r.is_delayed&&r.raw_metadata?.closed_candle===true;
-    if(!valid||!trusted||seen.has(t))return false;seen.add(t);return true;
-  }).sort((a,b)=>candleOpenTime(a,activeTf)-candleOpenTime(b,activeTf));
-  if(!rows.length){candleSeries.setData([]);barTimes=[];currentBars=[];localMtfAnalysis=null;updateMtfMatrixUI(null);const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+activeTf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";setChartMessage("No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(activeTf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");$("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();updateAIContextPill();return;}
-  const series=rows.map(r=>({time:candleOpenTime(r,activeTf),open:Number(r.open_price),high:Number(r.high_price),low:Number(r.low_price),close:Number(r.close_price)})).filter(b=>Number.isFinite(b.time));
-  candleSeries.setData(series);barTimes=series.map(b=>b.time);currentBars=series;
-  mtfBarsCache[symbol+":"+activeTf]=series.slice(-180);
+  const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
+  activeSnapshot=buildMarketDataSnapshot({
+    symbol,
+    timeframe:tf,
+    provider:activeChartProvider,
+    closedCandles:validBars,
+    formingCandle:liveStreamSymbol===symbol?liveCandle:null,
+    liveTick:liveStreamSymbol===symbol&&liveLastTickAt?{symbol,price:liveCandle?.close,receivedAtMs:liveLastTickAt}:null,
+    rejectedCount:rejected.length,
+    duplicatesRemoved,
+  });
+  if(!activeSnapshot.barCount){
+    candleSeries.setData([]);barTimes=[];currentBars=[];localMtfAnalysis=null;updateMtfMatrixUI(null);
+    const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";
+    drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";
+    setChartMessage("No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(tf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");
+    $("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();updateAIContextPill();return;
+  }
+  const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+  candleSeries.setData(series);
+  barTimes=series.map(b=>b.time);
+  currentBars=activeSnapshot.closedCandles;
+  mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
   runLocalAnalysisForActiveChart(false);
   updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
-  if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==activeTf)chart.timeScale().fitContent();
-  chartHasData=true;liveChartContext=symbol+"|"+activeTf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;drawChartOverlays();
-  const last=rows[rows.length-1],received=last.received_at?new Date(last.received_at):null;activeChartProvider=String(last.raw_metadata?.provider_name||"Twelve Data");updateCandleClockProvider();updateCandleClockAnchor();
-  $("chart-price").textContent=Number(last.close_price).toLocaleString("en-US",{maximumFractionDigits:6});
-  $("chart-time").textContent="CANDLE: "+new Date(last.observed_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+  if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
+  chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;drawChartOverlays();
+  const last=activeSnapshot.lastClosedCandle;
+  const freshness=activeSnapshot.sourceStatus.toUpperCase();
+  const ageSec=activeSnapshot.candleAgeSeconds??0;
+  $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+  $("chart-time").textContent="CANDLE: "+new Date((last.time+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
   $("chart-empty").style.display="none";
-  const age=Date.now()-new Date(last.observed_at).getTime();
-  const maxAge=tfMaxAgeMs[activeTf]||120000;
-  const candleFreshness=age>=0&&age<=maxAge?"FRESH":age>=0&&age<=maxAge*2?"AGING":"STALE";
-  const freshness=candleFreshness;
-  $("chart-meta").textContent=tfLabels[activeTf]+" · "+activeChartProvider+" · "+rows.length+" candles · "+freshness;
+  $("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · "+activeSnapshot.barCount+" closed candles · "+freshness+(rejected.length?` (${rejected.length} invalid skipped)`:"");
   $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
-  $("feed-detail").textContent="Twelve Data · "+freshness.toLowerCase()+" candle ("+Math.max(0,Math.round(age/1000))+"s old). Received "+(received&&!isNaN(received)?received.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"timestamp unavailable")+". Personal/internal use only. Historical REST candles; live tick stream is separate.";
-  evaluateTrackedSetups(symbol,series.at(-1),freshness==="FRESH");
+  $("feed-detail").textContent=activeChartProvider+" · "+freshness.toLowerCase()+" candle ("+ageSec+"s old). Validated "+activeSnapshot.barCount+" closed candles"+(duplicatesRemoved?`, ${duplicatesRemoved} duplicates removed`:"")+(rejected.length?`, ${rejected.length} rejected`:"")+". Historical REST candles; live tick stream is separate.";
+  evaluateTrackedSetups(symbol,last,activeSnapshot.isFresh);
   updateAIContextPill();
   restoreLiveStreamStatus();
 }
@@ -1058,8 +1084,9 @@ function currentTimeframeDrawings(){
  const localDrawings=localFrame?.drawings||[];
  const scenarioDrawings=localMtfAnalysis?.symbol===sym&&localMtfAnalysis.active_timeframe===activeTf?(localMtfAnalysis.scenario_drawings||[]):[];
  const serverDrawings=latestAnalysis&&latestAnalysis.symbol===sym?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];
+ const actionDrawings=aiActionDrawings.filter(d=>d.symbol===sym&&(!d.timeframe||d.timeframe===activeTf));
  const base=localDrawings.length?localDrawings:serverDrawings;
- return [...base,...scenarioDrawings,...plottedSetupDrawings.filter(d=>!d.timeframe||d.timeframe===activeTf)];
+ return [...base,...scenarioDrawings,...plottedSetupDrawings.filter(d=>!d.timeframe||d.timeframe===activeTf),...actionDrawings];
 }
 function buildAIStructureDrawings(){
  aiStructureDrawings=[];
@@ -1130,6 +1157,7 @@ function drawChartOverlays(){
  });
  lastOverlayStats={drawn:res.drawn,skipped:res.skipped,total:res.total};
  lastHitBoxes=res.hitBoxes||[];
+ lastRenderedIds=res.renderedIds||new Set();
  const st=$("chart-overlay-status");
  if(st)st.textContent=overlaysEnabled?`AI LAYERS: ${res.drawn} DRAWN${res.skipped?` · ${res.skipped} OFF-VIEW`:""}`:"AI LAYERS: HIDDEN";
 }
@@ -1314,6 +1342,68 @@ async function runAnalysis(prompt){
  const useStructuralTradeGate=wantsExplicitSMC;
  const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
   addMessage("user","YOU",prompt);
+  // 1. Direct verified chart-action execution (draw 1:3 setup, annotations, TF/symbol switch, clear, candle read)
+  const classified=classifyUserIntent(prompt,{bias:localMtfAnalysis?.direction||latestAnalysis?.analysis?.direction||"none"});
+  if(["draw_trade_setup","add_annotation","remove_drawing","change_timeframe","switch_symbol","read_candle_data"].includes(classified.intent)){
+    const actionResult=executeChartAction(classified,{
+      getSnapshot:()=>{
+        const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
+        if(mcSnap?.snapshot)return mcSnap.snapshot;
+        if(activeSnapshot&&activeSnapshot.symbol===symbol&&activeSnapshot.timeframe===activeTf)return activeSnapshot;
+        return currentBars.length?buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:activeChartProvider,closedCandles:currentBars,formingCandle:liveCandle}):null;
+      },
+      getActiveAnalysis:()=>localMtfAnalysis?.symbol===symbol?localMtfAnalysis:null,
+      getPinnedCursor:()=>pinnedCursor,
+      changeTimeframe:(tf)=>{
+        const btn=document.querySelector(`#timeframes button[data-tf="${tf}"]`);
+        if(!btn)return false;
+        btn.click();
+        return activeTf===tf;
+      },
+      switchSymbol:(sym)=>{
+        const sel=$("symbol");
+        if(!sel||![...sel.options].some(o=>o.value===sym))return false;
+        sel.value=sym;
+        sel.dispatchEvent(new Event("change"));
+        return sel.value===sym;
+      },
+      clearDrawings:(target)=>{
+        let removed=0;
+        if(target==="manual"){removed=userDrawings.length;userDrawings=[];saveUserDrawings();drawChartOverlays();return {removed,preservedManual:false};}
+        if(target==="setups"){removed=aiActionDrawings.filter(d=>d.type==="rr_box").length+plottedSetupDrawings.length;aiActionDrawings=aiActionDrawings.filter(d=>d.type!=="rr_box");plottedSetupDrawings=[];drawChartOverlays();scheduleChatSave();return {removed,preservedManual:true};}
+        removed=aiActionDrawings.length+aiStructureDrawings.length+plottedSetupDrawings.length;
+        aiActionDrawings=[];aiStructureDrawings=[];plottedSetupDrawings=[];aiOverlaySelection=[];
+        if(target==="all_ai"){overlaysEnabled=false;const btn=$("ai-layers-toggle");if(btn){btn.textContent="OFF";btn.classList.remove("active");}}
+        drawChartOverlays();multiChart?.redrawOverlays();scheduleChatSave();
+        return {removed,preservedManual:true};
+      },
+      addAIDrawing:(drawing)=>{
+        if(!drawing?.id)return {verifiedInState:false,renderedOnCanvas:false};
+        if(drawing.type==="rr_box"){
+          aiActionDrawings=aiActionDrawings.filter(d=>!(d.symbol===drawing.symbol&&d.timeframe===drawing.timeframe&&d.type==="rr_box"&&d.source==="ai_action"));
+        }
+        aiActionDrawings.push(drawing);
+        overlaysEnabled=true;
+        const toggleBtn=$("ai-layers-toggle");if(toggleBtn){toggleBtn.textContent="ON";toggleBtn.classList.add("active");}
+        if(drawing.layer&&!enabledLayers.has(drawing.layer)){
+          enabledLayers.add(drawing.layer);
+          document.querySelector(`[data-ai-layer="${drawing.layer}"]`)?.classList.add("active");
+        }
+        drawChartOverlays();
+        const verifiedInState=aiActionDrawings.some(d=>d.id===drawing.id);
+        const renderedOnCanvas=lastRenderedIds.has(drawing.id);
+        scheduleChatSave();
+        return {verifiedInState,renderedOnCanvas};
+      },
+    });
+    if(actionResult){
+      const el=addMessage("assistant",actionResult.title||"ZENTRIX ACTION",actionResult.message);
+      el.classList.add(actionResult.ok?"action-receipt-ok":"action-receipt-fail");
+      setAnalysisStage(actionResult.ok?"Chart action verified":"Chart action rejected",false);
+      busy=false;$("send-analysis").disabled=false;
+      return;
+    }
+  }
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);if(marketMode)setThinkingStep("data");
   try{
@@ -1375,6 +1465,10 @@ async function runAnalysis(prompt){
     if(marketMode){
       setThinkingStep("mtf");
       latestAnalysis={...data,stale:false};
+      const consistency=activeSnapshot?assertDataConsistency(activeSnapshot,data):{consistent:true,reasons:[]};
+      if(!consistency.consistent){
+        addMessage("assistant","DATA MISMATCH WARNING","Chart and analysis datasets differed:\n- "+consistency.reasons.join("\n- ")+"\nDo not rely on mixed prices until both use the same fresh provider and symbol.");
+      }
       const srvCandles=data?.analysis?.ohlc_candles||{};
       if(Object.keys(srvCandles).length){
         for(const tf of TIMEFRAME_ORDER){
@@ -1798,10 +1892,10 @@ $("ai-scan-chart")?.addEventListener("click",()=>{
 });
 $("ai-layers-clear")?.addEventListener("click",()=>{
  // Strictly preserves userDrawings!
- aiStructureDrawings=[];aiOverlaySelection=[];plottedSetupDrawings=[];overlaysEnabled=false;
+ aiStructureDrawings=[];aiActionDrawings=[];aiOverlaySelection=[];plottedSetupDrawings=[];overlaysEnabled=false;
  const btn=$("ai-layers-toggle");if(btn){btn.textContent="OFF";btn.classList.remove("active");}
- drawChartOverlays();multiChart?.setOverlaysVisible(false);
- setAnalysisStage("AI overlays cleared · your manual drawings are preserved",false);
+ drawChartOverlays();multiChart?.setOverlaysVisible(false);scheduleChatSave();
+ setAnalysisStage("AI overlays & AI setups cleared · your manual drawings are preserved",false);
 });
 
 // MTF Matrix quick switcher

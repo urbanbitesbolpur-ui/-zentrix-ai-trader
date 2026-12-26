@@ -768,3 +768,9 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
   #cursor-readout{white-space:normal}
   .journal-item .setup-levels{grid-template-columns:1fr 1fr}
 }
+
+/* Action execution receipt cards (verified drawing / rejected action feedback) */
+.chat-message.action-receipt-ok{background:linear-gradient(155deg,#102417,#0a150e);border:1px solid #4e9e64;box-shadow:0 0 0 1px #5ee08a18}
+.chat-message.action-receipt-ok b{color:#9cf2b2}
+.chat-message.action-receipt-fail{background:linear-gradient(155deg,#241214,#150b0c);border:1px solid #91494d}
+.chat-message.action-receipt-fail b{color:#f5a0a0}

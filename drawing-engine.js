@@ -174,6 +174,7 @@ export function renderOverlays({
   const ts = chart.timeScale();
   const pw = typeof ts.width === "function" ? ts.width() : Math.max(10, width - 65);
   const hitBoxes = [];
+  const renderedIds = new Set();
   let drawn = 0;
   let skipped = 0;
   let total = 0;
@@ -247,6 +248,7 @@ export function renderOverlays({
           const box = drawTag(ctx, text, Math.max(4, xs + 4), y - 2, cl, pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "bos_line") {
         const price = Number(d.price);
@@ -269,6 +271,7 @@ export function renderOverlays({
           const box = drawTag(ctx, d.label || d.event, midX, dir === "buy" ? y - 4 : y + 16, cl, pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "fvg" || t === "order_block" || t === "premium_zone" || t === "discount_zone" || t === "sr_zone") {
         const x1 = resolveTimeX(d.startTime, ts, barTimes, pw, stepSeconds);
@@ -308,6 +311,7 @@ export function renderOverlays({
           const box = drawTag(ctx, txt, left + 4, top + 13, cl, pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "trendline" && Array.isArray(d.points) && d.points.length >= 2) {
         const [p1, p2] = d.points;
@@ -334,6 +338,7 @@ export function renderOverlays({
           const box = drawTag(ctx, d.label || "TL", (x1 + ex) / 2, (y1 + ey) / 2 - 4, cl, pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "scenario_arrow" && Array.isArray(d.points) && d.points.length >= 2) {
         const [p1, p2] = d.points;
@@ -359,37 +364,52 @@ export function renderOverlays({
           const box = drawTag(ctx, `${d.label} → ${fmtCompactPrice(p2.price)}`, ex - 24, dir === "buy" ? ey - 6 : ey + 17, cl, pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "rr_box") {
-        const x1 = resolveTimeX(d.startTime, ts, barTimes, pw, stepSeconds);
-        const x2 = resolveTimeX(d.endTime, ts, barTimes, pw, stepSeconds);
-        const yEntry = series.priceToCoordinate(Number(d.entry));
-        const ySL = series.priceToCoordinate(Number(d.stopLoss));
-        const yTP = series.priceToCoordinate(Number(d.takeProfit));
-        if ([x1, yEntry, ySL, yTP].some((v) => v == null)) { skipped++; ctx.restore(); continue; }
-        const left = Math.max(0, x1);
-        const right = Math.min(pw - 4, x2 != null ? Math.max(left + 48, x2) : left + 100);
-        const ww = Math.max(10, (right - left) * prog);
-        // Reward zone (green)
-        ctx.fillStyle = "#5ee08a22";
+        const entry = Number(d.entry);
+        const sl = Number(d.stopLoss);
+        const tp = Number(d.takeProfit);
+        if (![entry, sl, tp].every(Number.isFinite) || entry <= 0 || sl <= 0 || tp <= 0) { skipped++; ctx.restore(); continue; }
+        const isLong = dir === "buy";
+        if (isLong ? !(entry > sl && tp > entry) : !(sl > entry && tp < entry)) { skipped++; ctx.restore(); continue; }
+        const rawX1 = resolveTimeX(d.startTime, ts, barTimes, pw, stepSeconds);
+        const rawX2 = resolveTimeX(d.endTime, ts, barTimes, pw, stepSeconds);
+        const yEntry = series.priceToCoordinate(entry);
+        const ySL = series.priceToCoordinate(sl);
+        const yTP = series.priceToCoordinate(tp);
+        if (yEntry == null || ySL == null || yTP == null) { skipped++; ctx.restore(); continue; }
+        const left = Math.max(0, Math.min(pw - 56, rawX1 ?? Math.max(8, pw - 160)));
+        const right = Math.min(pw - 4, rawX2 != null ? Math.max(left + 64, rawX2) : Math.min(pw - 4, left + 130));
+        const ww = Math.max(24, (right - left) * prog);
+        const rrLabel = Number.isFinite(Number(d.rr)) ? Number(d.rr) : (Math.abs(tp - entry) / Math.max(1e-9, Math.abs(entry - sl))).toFixed(2);
+        // Reward zone (luxury green)
+        ctx.fillStyle = "#5ee08a24";
         ctx.fillRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
         ctx.strokeStyle = "#6ee89a";
+        ctx.lineWidth = isHovered ? 2.0 : 1.15;
         ctx.strokeRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
-        // Risk zone (red)
-        ctx.fillStyle = "#ef777722";
+        // Risk zone (muted crimson)
+        ctx.fillStyle = "#ef777724";
         ctx.fillRect(left, Math.min(yEntry, ySL), ww, Math.max(2, Math.abs(ySL - yEntry)));
         ctx.strokeStyle = "#ef7777";
         ctx.strokeRect(left, Math.min(yEntry, ySL), ww, Math.max(2, Math.abs(ySL - yEntry)));
-        // Entry line
-        ctx.strokeStyle = "#e8f7eb";
-        ctx.lineWidth = 1.4;
+        // Distinct Entry / SL / TP lines extending cleanly across box
+        ctx.strokeStyle = "#effbf2";
+        ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(left, yEntry); ctx.lineTo(left + ww, yEntry); ctx.stroke();
+        ctx.strokeStyle = "#7be098";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(left, yTP); ctx.lineTo(left + ww, yTP); ctx.stroke();
+        ctx.strokeStyle = "#ef8787";
+        ctx.beginPath(); ctx.moveTo(left, ySL); ctx.lineTo(left + ww, ySL); ctx.stroke();
         if (prog >= 0.7) {
-          const box = drawTag(ctx, `ENTRY ${fmtCompactPrice(d.entry)} · 1:${d.rr ?? "?"}`, left + 4, yEntry - 3, "#d8f8e0", pw, height);
-          drawTag(ctx, `TP1 ${fmtCompactPrice(d.takeProfit)}`, left + 4, yTP + (dir === "buy" ? 13 : -3), "#7be098", pw, height);
-          drawTag(ctx, `SL ${fmtCompactPrice(d.stopLoss)}`, left + 4, ySL + (dir === "buy" ? -3 : 13), "#ef8787", pw, height);
+          const box = drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${rrLabel} · E ${fmtCompactPrice(entry)}`, left + 4, yEntry - 3, "#e8f9ec", pw, height);
+          drawTag(ctx, `TP ${fmtCompactPrice(tp)}`, left + 4, yTP + (isLong ? 14 : -3), "#7be098", pw, height);
+          drawTag(ctx, `SL ${fmtCompactPrice(sl)}`, left + 4, ySL + (isLong ? -3 : 14), "#ef8787", pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       } else if (t === "event") {
         const x = resolveTimeX(d.time, ts, barTimes, pw, stepSeconds);
@@ -402,6 +422,7 @@ export function renderOverlays({
         const isHigh = dir === "sell";
         const box = drawTag(ctx, d.label || d.event || "EVENT", x - 10, isHigh ? y - 6 : y + 18, cl, pw, height);
         hitBoxes.push({ id: d.id, drawing: d, ...box });
+        if (d.id) renderedIds.add(d.id);
         drawn++;
       }
 
@@ -510,14 +531,15 @@ export function renderOverlays({
     } else if (d.type === "rr_long" || d.type === "rr_short") {
       if (x2 != null && y2 != null) {
         const isLong = d.type === "rr_long";
+        const ratio = Number.isFinite(Number(d.ratio)) && Number(d.ratio) > 0 ? Number(d.ratio) : 3;
         const entry = Number(p1.price);
         const stop = Number(p2.price);
-        const risk = Math.abs(entry - stop);
-        const target = isLong ? entry + risk * 2 : entry - risk * 2;
-        const yTP = series.priceToCoordinate(target);
+        const risk = isLong ? entry - stop : stop - entry;
+        const target = isLong ? entry + risk * ratio : entry - risk * ratio;
+        const yTP = risk > 0 ? series.priceToCoordinate(target) : null;
         const left = Math.min(x1, x2);
-        const ww = Math.max(40, Math.abs(x2 - x1));
-        if (yTP != null && risk > 0) {
+        const ww = Math.max(48, Math.abs(x2 - x1));
+        if (yTP != null && risk > 0 && target > 0) {
           ctx.fillStyle = "#5ee08a24";
           ctx.fillRect(left, Math.min(y1, yTP), ww, Math.max(2, Math.abs(yTP - y1)));
           ctx.strokeStyle = "#6ee89a";
@@ -526,15 +548,21 @@ export function renderOverlays({
           ctx.fillRect(left, Math.min(y1, y2), ww, Math.max(2, Math.abs(y2 - y1)));
           ctx.strokeStyle = "#ef7777";
           ctx.strokeRect(left, Math.min(y1, y2), ww, Math.max(2, Math.abs(y2 - y1)));
-          drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:2 · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, "#e0f7e5", pw, height);
-          drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 13 : -3), "#7be098", pw, height);
-          drawTag(ctx, `SL ${fmtCompactPrice(stop)}`, left + 4, y2 + (isLong ? -3 : 13), "#ef8787", pw, height);
+          ctx.strokeStyle = "#effbf2";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(left + ww, y1); ctx.stroke();
+          drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${ratio} · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, "#e8f9ec", pw, height);
+          drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 14 : -3), "#7be098", pw, height);
+          drawTag(ctx, `SL ${fmtCompactPrice(stop)}`, left + 4, y2 + (isLong ? -3 : 14), "#ef8787", pw, height);
+        } else {
+          drawTag(ctx, isLong ? "SL must be below Entry" : "SL must be above Entry", left + 4, y1 - 3, "#ef8787", pw, height);
         }
       }
     } else if (d.type === "text") {
       drawTag(ctx, d.text || d.label || "NOTE", x1 + 5, y1 - 4, col, pw, height);
     }
 
+    if (d.id) renderedIds.add(d.id);
     if (d.id === selectedUserDrawingId) {
       ctx.beginPath();
       ctx.arc(x1, y1, 5, 0, Math.PI * 2);
@@ -548,5 +576,5 @@ export function renderOverlays({
     ctx.restore();
   }
 
-  return { drawn, skipped, total, hitBoxes };
+  return { drawn, skipped, total, hitBoxes, renderedIds };
 }
